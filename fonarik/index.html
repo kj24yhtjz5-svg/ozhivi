@@ -1,0 +1,1942 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Живая карточка: ПОСВЕТИ НА БУКВУ</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden;background:#22092c;font-family:Arial,sans-serif;color:#fff}
+#ar,#free{position:fixed;inset:0;overflow:hidden;touch-action:none}
+button{font:700 17px Arial,sans-serif;border:0;border-radius:30px;padding:12px 22px;background:#e9c46a;color:#1b1400}
+button.g{background:rgba(255,255,255,.16);color:#fff;border:1.5px solid rgba(255,255,255,.55)}
+#start{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:20px;background:#22092c}
+#start h1{font-size:30px;line-height:1.12;color:#e9c46a}
+#start img{height:38vh;border-radius:12px;box-shadow:0 0 36px rgba(233,196,106,.55);animation:fl 3s ease-in-out infinite}
+@keyframes fl{50%{transform:translateY(-9px) rotate(1.5deg)}}
+#start p{font-size:16px;line-height:1.35;max-width:330px}
+#msg{color:#ffd0c0}
+#hint{position:fixed;left:50%;transform:translateX(-50%);top:calc(12px + env(safe-area-inset-top));z-index:11;background:rgba(10,12,34,.82);border:1px solid #e9c46a;border-radius:22px;padding:10px 18px;font-weight:700;font-size:15px;white-space:nowrap;display:none}
+#ui{display:none}
+#top{position:fixed;left:50%;transform:translateX(-50%);top:calc(10px + env(safe-area-inset-top));z-index:10;width:max-content;max-width:94%;background:rgba(10,12,34,.86);border:1.5px solid #e9c46a;border-radius:18px;padding:9px 18px;text-align:center;font-weight:700;font-size:18px;line-height:1.3;display:none}
+#top small{display:block;font-size:14px;font-weight:400;color:#f3e6c2}
+#ctl{position:fixed;left:0;right:0;bottom:calc(68px + env(safe-area-inset-bottom));z-index:10;display:flex;justify-content:center;gap:6px}
+#ctl button{font-size:14px;padding:9px 10px;background:#fff;color:#0a1d44;white-space:nowrap}
+#bar{position:fixed;left:0;right:0;bottom:calc(14px + env(safe-area-inset-bottom));z-index:10;display:flex;justify-content:center;gap:10px}
+#panel{position:fixed;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:12;background:rgba(12,14,40,.94);border:2px solid #e9c46a;border-radius:18px;padding:12px 16px;display:none;text-align:center}
+#panel h2{font-size:24px;color:#ffe08a;margin-bottom:4px}
+#panel p{font-size:16px;line-height:1.35;margin-bottom:10px}
+#panel .row{display:flex;gap:12px;justify-content:center}
+#panel .row button{min-width:92px}
+#panel .row button.big{font-size:28px;padding:8px 26px}
+#panel .row button.sm{min-width:0;font-size:19px;padding:10px 15px}
+#snap{position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.92);display:none;flex-direction:column;align-items:center;justify-content:center;gap:12px}
+#snap img{max-width:92%;max-height:76%;border-radius:10px;-webkit-user-select:auto;user-select:auto;-webkit-touch-callout:default}
+</style>
+<script type="importmap">{"imports":{"three":"../lib/three.module.js","three/addons/renderers/CSS3DRenderer.js":"../lib/CSS3DRenderer.js"}}</script>
+</head>
+<body>
+<div id="ar"></div><div id="free"></div>
+<div id="start">
+  <h1>ПОСВЕТИ<br>НА БУКВУ</h1>
+  <img src="karta.jpg?v=1" alt="карточка">
+  <p>Положи карточку на стол, включи камеру и наведи на неё телефон.<br><b>Ударение – как фонарик: посвети на тёмную букву.</b></p>
+  <button id="cam" disabled>Загружаю…</button>
+  <button id="nocam" class="g" disabled>Смотреть без камеры</button>
+  <p id="msg"></p>
+</div>
+<div id="hint">Наведи телефон на всю карточку</div>
+<div id="ui">
+  <div id="top"></div>
+  <div id="bar"><button id="act"></button><button id="photo" class="g">Фото</button></div>
+  <div id="panel"><h2></h2><p></p><div class="row"></div></div>
+</div>
+<div id="snap"><img alt="фото с карточкой"><p>Подержи палец на фото, чтобы сохранить</p><button>Закрыть</button></div>
+
+<script type="module">
+import * as THREE from 'three';
+const ID = 'fonarik';
+const $ = s => document.querySelector(s);
+const data = await (await fetch('data.json', {cache:'no-cache'})).json();
+const loader = new THREE.TextureLoader();
+const tex = f => new Promise((ok, no) => loader.load(f, t => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; ok(t); }, undefined, no));
+const T = {};
+await Promise.all(Object.keys(data.mesta).map(async id => T[id] = await tex(`img/${id}.png?v=1`)));
+const bgTex = await tex('fon.jpg?v=1');
+
+/* карточка: ширина 1, высота 1.5, центр – 0; мм → единицы */
+const X = mm => mm / 100 - .5, Y = mm => .75 - mm / 100;
+const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+const clamp = x => Math.min(1, Math.max(0, x)), ease = x => 1 - (1 - x) ** 3;
+const rnd = (a, b) => a + Math.random() * (b - a);
+const world = new THREE.Group();
+
+function plane(w, h, map, order, opt = {}){
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({map, transparent:true, depthWrite:false, depthTest:false, side:THREE.DoubleSide, ...opt}));
+  m.renderOrder = order; return m;
+}
+function canvasTex(w, h, draw){ const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; }
+const softRect = canvasTex(128, 128, g => { g.filter = 'blur(9px)'; g.fillStyle = 'rgba(0,0,0,.9)'; g.beginPath(); g.roundRect(14, 14, 100, 100, 14); g.fill(); });
+const softDisc = canvasTex(128, 128, g => { const r = g.createRadialGradient(64,64,20,64,64,64); r.addColorStop(0, 'rgba(0,0,0,.85)'); r.addColorStop(.7, 'rgba(0,0,0,.6)'); r.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = r; g.fillRect(0,0,128,128); });
+const glow = col => canvasTex(128, 128, g => { const r = g.createRadialGradient(64,64,4,64,64,64); r.addColorStop(0, col); r.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = r; g.fillRect(0,0,128,128); });
+
+/* небо на месте напечатанного: предметы «уходят» из бумаги */
+const nb = data.nebo;
+const sky = plane(nb.w / 100, nb.h / 100, bgTex, -10, {opacity:0, side:THREE.FrontSide});
+sky.position.set(X(nb.x + nb.w / 2), Y(nb.y + nb.h / 2), .002); world.add(sky);
+
+/* каждый предмет карточки – отдельный слой с тенью */
+const E = {};
+for (const [id, m] of Object.entries(data.mesta)) {
+  const g = new THREE.Group(), w = m.w / 100, h = m.h / 100, pic = plane(w, h, T[id], 10);
+  g.add(pic); pic.userData.id = id;
+  const home = V(X(m.x), Y(m.y), .004);
+  g.position.copy(home);
+  const sh = plane(w * 1.08, h * 1.08, id === 'dial' ? softDisc : softRect, -5, {opacity:0});
+  world.add(sh, g);
+  E[id] = {id, g, pic, sh, w, h, home, cur:home.clone(), go:home.clone(), off:V(), s:1, sGo:1, delay:0};
+}
+function lift(id, z, delay = 0){ const e = E[id]; e.go.set(e.home.x, e.home.y, z); e.delay = delay; }
+
+/* салют */
+const bits = [];
+const BIT = ['#ffd23f', '#ff5d73', '#4fd1ff', '#7dff9b', '#c58bff'].map(c => glow(c));
+function burst(p, n = 46){
+  for (let i = 0; i < n; i++) {
+    const s = plane(.028, .028, BIT[i % BIT.length], 60); s.position.copy(p); world.add(s);
+    const a = Math.random() * 7, v = rnd(.15, .55);
+    bits.push({s, t:0, v:V(Math.cos(a) * v, Math.sin(a) * v + .15, rnd(.05, .4))});
+  }
+}
+function stepBits(dt){
+  for (let i = bits.length - 1; i >= 0; i--) { const b = bits[i]; b.t += dt; b.v.y -= dt * .6; b.s.position.addScaledVector(b.v, dt); b.s.material.opacity = clamp(1.5 - b.t);
+    if (b.t > 1.5) { world.remove(b.s); b.s.material.dispose(); b.s.geometry.dispose(); bits.splice(i, 1); } }
+}
+
+/* звуки – без голоса */
+let ac;
+function ping(f, len = .3, type = 'sine', to = f * 1.5){ if (!ac) return; const o = ac.createOscillator(), g = ac.createGain(), n = ac.currentTime; o.type = type; o.frequency.setValueAtTime(f, n); o.frequency.exponentialRampToValueAtTime(to, n + len); g.gain.setValueAtTime(.001, n); g.gain.exponentialRampToValueAtTime(.15, n + .02); g.gain.exponentialRampToValueAtTime(.001, n + len); o.connect(g).connect(ac.destination); o.start(n); o.stop(n + len); }
+const yes = () => [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => ping(f, .28, 'triangle', f), i * 110));
+const no = () => ping(220, .35, 'sawtooth', 110);
+
+/* подписи на экране */
+function top_(html){ const t = $('#top'); if (html !== t.dataset.h) { t.innerHTML = html || ''; t.dataset.h = html || ''; } t.style.display = html ? 'block' : 'none'; }
+function panel(h, p, buttons){
+  const box = $('#panel');
+  if (!h) { box.style.display = 'none'; $('#bar').style.display = 'flex'; return; }
+  box.querySelector('h2').textContent = h; box.querySelector('p').textContent = p;
+  const row = box.querySelector('.row'); row.textContent = '';
+  for (const [name, fn, cls] of buttons) { const b = document.createElement('button'); b.textContent = name; if (cls) b.className = cls; b.onclick = fn; row.appendChild(b); }
+  box.style.display = 'block'; $('#bar').style.display = 'none';
+}
+
+let born = null, now = 0, lost = false;
+const later = [];
+const after = (sec, fn) => later.push({t:now + sec, fn});
+
+/* ========== сценарии карточек ========== */
+const CARDS = {};
+
+/* ---------- часы ---------- */
+CARDS.chasy = () => {
+  const d = E.dial, R = d.w / 2, u = d.w / 100;
+  const hand = (len, wid, color, order) => {
+    const s = new THREE.Shape(), r = wid / 2, tail = 4 * u;
+    s.moveTo(-r, -tail); s.lineTo(-r, len); s.absarc(0, len, r, Math.PI, 0, true); s.lineTo(r, -tail); s.absarc(0, -tail, r, 0, Math.PI, true);
+    const m = new THREE.Mesh(new THREE.ShapeGeometry(s), new THREE.MeshBasicMaterial({color, depthTest:false, depthWrite:false, transparent:true}));
+    m.renderOrder = order; return m;
+  };
+  const hh = hand(19 * u, 4.2 * u, 0xc62828, 20), mh = hand(33 * u, 2.8 * u, 0x1b4aa0, 21);
+  const cap = new THREE.Mesh(new THREE.CircleGeometry(3.2 * u, 32), new THREE.MeshBasicMaterial({color:0xe9c46a, depthTest:false, transparent:true})); cap.renderOrder = 22;
+  hh.position.z = .012; mh.position.z = .022; cap.position.z = .028; d.g.add(hh, mh, cap);
+  let total = 610, spin = null, grab = null, goal = null, solved = false;
+  const show = () => { const t = ((Math.round(total) % 720) + 720) % 720; return `${Math.floor(t / 60) || 12} ч ${String(t % 60).padStart(2, '0')} мин`; };
+  const label = () => {
+    if (goal !== null && !solved) top_(`Поставь: ${fmt(goal)}<small>сейчас на часах ${show()}</small>`);
+    else if (solved) top_(`Верно! ${fmt(goal)}<small>ты молодец</small>`);
+    else top_(`${show()}<small>крути стрелки пальцем</small>`);
+  };
+  const fmt = t => `${Math.floor(t / 60) || 12} ч ${String(t % 60).padStart(2, '0')} мин`;
+  const angle = p => Math.atan2(p.x - d.g.position.x, p.y - d.g.position.y) * 180 / Math.PI;
+  return {
+    act:'Загадай время',
+    born(){
+      lift('dial', .045, .2);
+      const n = new Date(), real = (n.getHours() % 12) * 60 + n.getMinutes();
+      spin = {from:610, to:720 * 2 + real, t:-.9, dur:3.2, tick:0};
+    },
+    tick(dt){
+      if (spin) { spin.t += dt; const k = clamp(spin.t / spin.dur); total = spin.from + (spin.to - spin.from) * ease(k);
+        spin.tick -= dt; if (spin.t > 0 && spin.tick < 0 && k < .9) { ping(1500, .04, 'square', 900); spin.tick = .11 + k * .2; }
+        if (k >= 1) { total = spin.to % 720; spin = null; yes(); } }
+      hh.rotation.z = -THREE.MathUtils.degToRad((total % 720) * .5);
+      mh.rotation.z = -THREE.MathUtils.degToRad((total % 60) * 6);
+      d.sGo = grab ? 1.04 : 1;
+      label();
+    },
+    z:() => d.g.position.z,
+    down(p){
+      const r = Math.hypot(p.x - d.g.position.x, p.y - d.g.position.y);
+      if (r > R * 1.15) return false;
+      spin = null; if (solved) { goal = null; solved = false; $('#act').textContent = 'Загадай время'; }
+      grab = {a:angle(p), hour:r < R * .42}; return true;
+    },
+    move(p){
+      if (!grab) return; const a = angle(p); let da = a - grab.a; da = ((da + 540) % 360) - 180; grab.a = a;
+      const before = Math.floor(total / 5); total += grab.hour ? da * 2 : da / 6; if (total < 0) total += 720;
+      if (Math.floor(total / 5) !== before) ping(1500, .03, 'square', 900);
+    },
+    up(){
+      if (!grab) return; grab = null; total = Math.round(total) % 720;
+      if (goal !== null && !solved) {
+        const miss = Math.abs(((total - goal + 1080) % 720) - 360);
+        if (miss <= 2) { total = goal; solved = true; yes(); burst(V(d.g.position.x, d.g.position.y, .2)); $('#act').textContent = 'Ещё загадку'; }
+      }
+    },
+    button(){
+      spin = null; solved = false;
+      let g; do g = (1 + Math.floor(Math.random() * 12)) % 12 * 60 + 5 * Math.floor(Math.random() * 12); while (Math.abs(g - total) < 20);
+      goal = g; $('#act').textContent = 'Другое время'; ping(520, .4, 'triangle', 1040);
+    },
+    state:() => ({total, goal, solved}),
+  };
+};
+
+/* ---------- звонкие и глухие ---------- */
+CARDS.zvuki = () => {
+  const W = {
+    dub:{a:'ду', b:'', snd:'п', right:'б', opts:['б','п'], check:'дубы', hear:'[б]'},
+    morkov:{a:'морко', b:'ь', snd:'ф’', right:'в', opts:['в','ф'], check:'моркови', hear:'[в’]'},
+    flag:{a:'фла', b:'', snd:'к', right:'г', opts:['г','к'], check:'флаги', hear:'[г’]'},
+    medved:{a:'медве', b:'ь', snd:'т’', right:'д', opts:['д','т'], check:'медведи', hear:'[д’]'},
+    nozh:{a:'но', b:'', snd:'ш', right:'ж', opts:['ж','ш'], check:'ножи', hear:'[ж]'},
+    glaz:{a:'гла', b:'', snd:'с', right:'з', opts:['з','с'], check:'глаза', hear:'[з]'},
+  };
+  const ids = Object.keys(W), done = new Set(), front = {}, anim = {};
+  const coin = (ch, fill, ink) => canvasTex(128, 128, g => { g.fillStyle = fill; g.strokeStyle = '#fff'; g.lineWidth = 8; g.beginPath(); g.arc(64, 64, 56, 0, 7); g.fill(); g.stroke(); g.fillStyle = ink; g.font = '700 82px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(ch, 64, 68); });
+  const Q = coin('?', '#e9c46a', '#2a0b33'), bubble = {};
+  const solvedTex = id => { const e = E[id], w = W[id], img = T[id].image; return canvasTex(820, 604, g => {
+    g.fillStyle = '#fff6dc'; g.strokeStyle = '#e9c46a'; g.lineWidth = 16; g.beginPath(); g.roundRect(8, 8, 804, 588, 48); g.fill(); g.stroke();
+    const k = img.width / (e.w * 100);   /* точек на мм */
+    g.save(); g.beginPath(); g.roundRect(40, 60, 300, 373, 36); g.clip(); g.drawImage(img, 1.9 * k, 2.1 * k, 16.4 * k, 20.4 * k, 40, 60, 300, 373); g.restore();
+    const x = 580, parts = [[w.a, '#2a0b33'], [w.right, '#c62828'], [w.b, '#2a0b33']];
+    let size = 120; const full = () => { g.font = `700 ${size}px Arial`; return parts.reduce((v, p) => v + g.measureText(p[0]).width, 0); };
+    while (full() > 420 && size > 60) size -= 4;
+    let cx = x - full() / 2; g.textAlign = 'left'; g.textBaseline = 'middle';
+    for (const [s, c] of parts) { g.fillStyle = c; g.fillText(s, cx, 210); cx += g.measureText(s).width; }
+    g.textAlign = 'center'; g.fillStyle = '#6a5a70'; g.font = '700 48px Arial'; g.fillText('проверка:', x, 360);
+    g.fillStyle = '#1c6b2a'; g.font = '700 72px Arial'; g.fillText(w.check, x, 440);
+    g.fillStyle = '#6a5a70'; g.font = '700 46px Arial'; g.fillText(`слышно ${w.hear}`, x, 520);
+  }); };
+  ids.forEach(id => { front[id] = T[id]; const b = plane(.075, .075, Q, 30); b.visible = false; world.add(b); bubble[id] = b; });
+  let open = null;
+  const score = () => top_(done.size === 6 ? 'Все буквы проверены!<small>6 из 6 – молодец</small>' : `Проверено: ${done.size} из 6<small>нажми на картинку</small>`);
+  const choose = (id, ch) => {
+    const w = W[id], e = E[id];
+    if (ch !== w.right) { no(); anim[id] = {shake:0}; $('#panel p').textContent = `Нет. Слышим [${w.snd}], а проверка – ${w.check}: там слышно ${w.hear}.`; return; }
+    panel(); open = null; done.add(id); anim[id] = {flip:0}; yes();
+    after(.7, () => burst(V(e.home.x, e.home.y, .2), 30));
+    if (done.size === 6) after(1.3, () => { burst(V(-.2, 0, .3)); burst(V(.2, -.25, .3)); yes(); });
+  };
+  return {
+    act:'Заново',
+    born(){ ids.forEach((id, i) => { lift(id, .04, .3 + i * .18); after(.9 + i * .22, () => { bubble[id].visible = true; ping(440 * 1.12 ** i, .2, 'sine'); }); }); },
+    tick(dt){
+      ids.forEach((id, i) => {
+        const e = E[id], a = anim[id];
+        e.off.set(0, 0, open === id ? .08 : Math.sin(now * 2 + i) * .006); e.sGo = open === id ? 1.1 : 1; e.pic.renderOrder = open === id ? 14 : 10;
+        if (a && a.shake !== undefined) { a.shake += dt; e.off.x = Math.sin(a.shake * 45) * .018 * clamp(1 - a.shake / .5); if (a.shake > .5) delete anim[id]; }
+        if (a && a.flip !== undefined) { a.flip += dt; const k = clamp(a.flip / .9); e.pic.rotation.y = k * Math.PI * 2; e.off.z = Math.sin(k * Math.PI) * .2;
+          if (k > .25 && !a.swapped) { a.swapped = true; e.pic.material.map = a.tex = solvedTex(id); }
+          if (k > .25 && k < .75) e.pic.rotation.y += Math.PI;   /* оборот не виден зеркальным */
+          if (k >= 1) { e.pic.rotation.y = 0; delete anim[id]; } }
+        const b = bubble[id];
+        b.position.set(e.g.position.x - .04 * e.s, e.g.position.y + .109 * e.s + Math.sin(now * 4 + i * 1.3) * .003, e.g.position.z + .004);
+        b.material.map = done.has(id) ? (b.userData.coin = b.userData.coin || coin(W[id].right, '#2e9e4f', '#fff')) : Q;
+      });
+      score();
+    },
+    tap(ids_){
+      const id = ids_.find(i => W[i]); if (!id || done.has(id)) { if (id) { anim[id] = {flip:0, swapped:true}; ping(700, .3); } return; }
+      open = id; const w = W[id]; ping(520, .3, 'triangle', 780);
+      panel(`${w.a}?${w.b}`, `Слышим [${w.snd}]. Проверка: ${w.check}. Какую букву пишем?`, w.opts.map(ch => [ch, () => choose(id, ch), 'big']));
+    },
+    button(){ done.clear(); open = null; panel(); ids.forEach(id => { E[id].pic.material.map = front[id]; delete anim[id]; E[id].pic.rotation.y = 0; }); ping(500, .4, 'sine', 250); },
+    state:() => ({done:done.size, open}),
+  };
+};
+
+/* ---------- мой дом ---------- */
+CARDS.dom = () => {
+  const rooms = {bedroom:['bedroom', 'спальне', '#8d2f4d'], bathroom:['bathroom', 'ванной', '#155b7c'], living:['living room', 'гостиной', '#8a5a12'], kitchen:['kitchen', 'кухне', '#8f4418']};
+  const ids = Object.keys(rooms), doors = {}, kot = E.kot;
+  let where = null, open = null, found = false, tries = 0, message = '', hiding = false;
+  ids.forEach(id => {
+    const e = E[id], [, , color] = rooms[id];
+    /* дверь на петле у левого края, за ней – стена комнаты */
+    const hinge = new THREE.Group(); hinge.position.x = -e.w / 2; e.pic.position.x = e.w / 2; hinge.add(e.pic); e.g.add(hinge);
+    const back = plane(e.w * .97, e.h * .97, canvasTex(256, 200, g => { const r = g.createRadialGradient(128,100,10,128,100,170); r.addColorStop(0, color); r.addColorStop(1, '#1a0a12'); g.fillStyle = r; g.fillRect(0,0,256,200); }), 6);
+    back.position.z = -.004; back.visible = false; e.g.add(back);
+    doors[id] = {hinge, back, a:0, go:0};
+  });
+  const kotRoom = () => { const e = E[where]; kot.go.set(e.home.x, e.home.y - .045, .045); kot.cur.copy(kot.go); kot.sGo = kot.s = 1.15; };
+  const hide = () => {
+    hiding = true; found = false; open = null; message = '';
+    ids.forEach(id => doors[id].go = 0);
+    const roof = E.roof;
+    kot.pic.renderOrder = 40; kot.go.set(roof.home.x, roof.home.y, .24); kot.sGo = .9; ping(300, .7, 'triangle', 900);
+    after(1, () => { kot.sGo = .01; });
+    after(1.7, () => { let n; do n = ids[Math.floor(Math.random() * ids.length)]; while (n === where); where = n; kot.pic.renderOrder = 7; kotRoom(); hiding = false; ping(900, .25, 'sine', 400); });
+  };
+  return {
+    act:'Спрятать ещё раз',
+    born(){
+      lift('roof', .04, .2); ids.forEach((id, i) => lift(id, .07, .35 + i * .12)); lift('garden', .045, .3); lift('kot', .1, .3);
+      after(1.6, hide);
+    },
+    tick(dt){
+      for (const id of ids) { const d = doors[id]; d.a += (d.go - d.a) * (1 - Math.exp(-dt * 8)); d.hinge.rotation.y = -d.a; d.back.visible = d.a > .03; E[id].pic.renderOrder = 10; }
+      if (where && !hiding && found) kot.off.set(0, Math.abs(Math.sin(now * 6)) * .025, 0); else kot.off.set(0, 0, 0);
+      E.roof.off.z = Math.sin(now * 2) * .008;
+      top_(message || 'Where is the cat?<small>Где котёнок? Открывай двери.</small>');
+    },
+    tap(hit){
+      if (hiding || !where) return;
+      const id = hit.find(i => rooms[i]);
+      if (!id) {
+        if (hit.includes('garden')) { message = 'garden [гарден] – сад<small>в саду котёнка нет</small>'; ping(500, .3); after(2, () => message = ''); }
+        else if (hit.includes('roof')) { message = 'house [хаус] – дом<small>котёнок спрятался в одной из комнат</small>'; ping(500, .3); after(2, () => message = ''); }
+        return;
+      }
+      if (found || doors[id].go) return;
+      const [en, ru] = rooms[id];
+      doors[id].go = 1.38; open = id; tries++; ping(180, .35, 'triangle', 320);
+      if (id === where) {
+        found = true; after(.5, () => { kot.pic.renderOrder = 40; kot.go.z = .2; kot.sGo = 1.7; yes(); burst(V(E[id].home.x, E[id].home.y, .2)); });
+        message = `Yes, he is!<small>The cat is in the ${en}. – Котёнок в ${ru}.</small>`;
+      } else {
+        after(.3, no);
+        message = `No, he isn’t.<small>The cat is not in the ${en}. – В ${ru} его нет.</small>`;
+        after(2, () => { doors[id].go = 0; if (!found) message = ''; });
+      }
+    },
+    button(){ if (!hiding) hide(); },
+    state:() => ({where, found, hiding}),
+  };
+};
+
+/* ---------- басня ---------- */
+CARDS.basnya = () => {
+  const {leb, voz, shu, rak} = E;
+  const ropeTex = canvasTex(64, 16, g => { g.fillStyle = '#b98a4b'; g.fillRect(0,0,64,16); g.strokeStyle = '#6d4a22'; g.lineWidth = 4; for (let x = -16; x < 80; x += 12) { g.beginPath(); g.moveTo(x, 16); g.lineTo(x + 10, 0); g.stroke(); } });
+  /* где на картинке конец верёвки: доли ширины и высоты от центра */
+  const END = {leb:[-.46, -.46], shu:[.48, -.40], rak:[-.48, -.30]};
+  const ropes = Object.fromEntries(Object.keys(END).map(id => { const t = ropeTex.clone(); t.wrapS = THREE.RepeatWrapping; t.needsUpdate = true; const r = plane(1, .011, t, 8); r.visible = false; world.add(r); return [id, r]; }));
+  const drop = [...Array(26)].map(() => { const s = plane(.022, .022, glow('rgba(200,240,255,1)'), 25); s.visible = false; world.add(s); return {s, t:Math.random()}; });
+  const dust = [...Array(16)].map(() => { const s = plane(.07, .05, glow('rgba(225,200,150,.9)'), 7); s.visible = false; world.add(s); return {s, t:Math.random()}; });
+  let coop = null, ready = false, note = 0;
+  const FACT = {
+    leb:['Лебедь', 'Рвётся в облака. Это лебедь-шипун – одна из самых тяжёлых летающих птиц.'],
+    shu:['Щука', 'Тянет в воду. Хищная рыба, бывает длиной больше метра.'],
+    rak:['Рак', 'Пятится назад. Спасаясь, бьёт хвостом и отскакивает.'],
+    voz:['Воз', '«А воз и ныне там» – так говорят, когда дело не двигается.'],
+  };
+  const tie = (id, from, on) => {
+    const r = ropes[id], e = E[id], [u, v] = END[id], flip = Math.sign(e.pic.scale.x) || 1;
+    const to = V(e.g.position.x + u * e.w * e.s * flip, e.g.position.y + v * e.h * e.s, e.g.position.z);
+    const dir = to.clone().sub(from), len = dir.length();
+    r.visible = on && len > .02; if (!r.visible) return;
+    r.position.copy(from).addScaledVector(dir, .5); r.scale.x = len; r.material.map.repeat.x = len * 22;
+    r.quaternion.setFromUnitVectors(V(1, 0, 0), dir.normalize());
+  };
+  const unflip = () => [shu, rak].forEach(e => e.pic.scale.x = 1);
+  return {
+    act:'Договориться!',
+    born(){ lift('leb', .08, .3); lift('voz', .06, .1); lift('shu', .05, .45); lift('rak', .05, .6); after(1.8, () => ready = true); },
+    tick(dt){
+      let rolling = false;
+      if (ready && !coop) {
+        /* каждый тянет в свою сторону – воз только трясётся */
+        const k = i => .022 + .026 * Math.max(0, Math.sin(now * 2.6 + i * 2.1));
+        leb.go.set(leb.home.x + .02 + k(0) * .6, leb.home.y - .025 + k(0) * .5, .08 + k(0) * .4);
+        shu.go.set(shu.home.x - k(1), shu.home.y - k(1) * .9, .05);
+        rak.go.set(rak.home.x + k(2) * 1.1, rak.home.y - k(2) * .5, .05);
+        voz.go.set(voz.home.x, voz.home.y, .06); voz.off.set(Math.sin(now * 23) * .004, Math.sin(now * 31) * .002, 0);
+        leb.off.set(0, Math.sin(now * 9) * .008, 0); rak.off.set(Math.sin(now * 14) * .004, 0, 0); shu.off.set(0, Math.sin(now * 8) * .006, 0);
+        top_('А воз и ныне там!<small>каждый тянет в свою сторону</small>');
+      }
+      if (coop) {
+        coop.t += dt; const roll = ease(clamp((coop.t - 1.4) / 2.6)) * .165; rolling = coop.t > 1.4 && coop.t < 4;
+        const bump = rolling ? Math.abs(Math.sin(now * 14)) * .008 : 0;
+        voz.go.set(-.3 + roll, voz.home.y, .06); voz.off.set(0, bump, 0);
+        leb.go.set(.07 + roll, voz.home.y + .185, .09); rak.go.set(.14 + roll, voz.home.y + .015, .07); shu.go.set(.08 + roll, voz.home.y - .2, .05);
+        leb.off.set(0, Math.sin(now * 9) * .016, 0); shu.off.set(0, Math.sin(now * 8) * .008, 0); rak.off.set(0, rolling ? Math.abs(Math.sin(now * 18)) * .012 : 0, 0);
+        if (rolling) { note -= dt; if (note < 0) { ping(110, .09, 'square', 80); note = .22; } }
+        if (coop.t >= 4 && !coop.win) { coop.win = true; yes(); burst(V(-.1, voz.home.y + .05, .25)); burst(V(.25, voz.home.y + .2, .25)); }
+        top_(coop.t < 4 ? 'Все вместе – раз!<small>тянут в одну сторону</small>' : 'Воз поехал!<small>Дружно не грузно, а врозь хоть брось.</small>');
+      }
+      const tied = ready;
+      const hook = dx => V(voz.g.position.x + dx * voz.w, voz.g.position.y - voz.h * .22, voz.g.position.z - .002);
+      tie('leb', hook(coop ? .3 : 0), tied); tie('shu', hook(coop ? .3 : -.3), tied); tie('rak', hook(coop ? .4 : .36), tied);
+      drop.forEach((d, i) => { d.t = (d.t + dt * 1.4) % 1; d.s.visible = ready && !coop;
+        const a = i / drop.length * Math.PI; d.s.position.set(shu.g.position.x + Math.cos(a) * .2 * (.4 + d.t), shu.g.position.y - .06 + Math.sin(a) * .11 * Math.sin(d.t * Math.PI), .07); d.s.material.opacity = 1 - d.t; });
+      dust.forEach((d, i) => { d.t = (d.t + dt * 1.6) % 1; d.s.visible = rolling; d.s.position.set(voz.g.position.x - voz.w * .35 - d.t * .12, voz.g.position.y - voz.h * .42 + (i % 4) * .012, .05); d.s.material.opacity = (1 - d.t) * .8; d.s.scale.setScalar(.5 + d.t); });
+    },
+    tap(hit){
+      const id = hit.find(i => FACT[i]); if (!id) return;
+      ping(520, .4, 'triangle', 1040);
+      panel(FACT[id][0], FACT[id][1], [['Понятно', () => panel()]]);
+    },
+    button(){
+      if (!ready) return; panel();
+      if (coop) { coop = null; unflip(); [leb, shu, rak].forEach(e => e.sGo = 1); $('#act').textContent = 'Договориться!'; ping(600, .4, 'sine', 300); }
+      else { coop = {t:0}; shu.pic.scale.x = -1; rak.pic.scale.x = -1; rak.sGo = .82; shu.sGo = .9; $('#act').textContent = 'Снова врозь'; ping(440, .6, 'triangle', 880); }
+    },
+    state:() => ({ready, coop:coop ? coop.t : null}),
+  };
+};
+
+/* ---------- умножение: груши и тарелки ---------- */
+CARDS.umnozhenie = () => {
+  const OR = '#d9730d', BL = '#1571b8', GR = '#1e7d3a', INK = '#0b1033';
+  const zap = E.zapis, pyat = E.pyat;
+  const printed = Object.values(E).filter(e => /^[pg]\d/.test(e.id));
+  const plateTex = tex('img/tarelka.png?v=1');
+  const badge = n => canvasTex(128, 128, g => { g.fillStyle = BL; g.strokeStyle = '#fff'; g.lineWidth = 10; g.beginPath(); g.arc(64, 64, 56, 0, 7); g.fill(); g.stroke(); g.fillStyle = '#fff'; g.font = '700 70px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(n, 64, 68); });
+  const plates = [...Array(6)].map((_, i) => {
+    const m = plane(.35, .35, null, 10), b = plane(.064, .064, badge(i + 1), 12);
+    plateTex.then(t => { m.material.map = t; m.material.needsUpdate = true; });
+    m.userData.id = 'tar' + i; m.visible = b.visible = false; world.add(m, b);
+    return {m, b, pos:V(), go:V(), s:0, sGo:0};
+  });
+  const pears = plates.map(() => [...Array(4)].map(() => {
+    const m = plane(.092, .13, T.g0_0, 16); m.visible = false; world.add(m);
+    return {m, on:false, t:1, wait:0, from:V(), out:0, hop:0};
+  }));
+  const SLOT = {2:[[-6,0],[6,0]], 3:[[-6.6,-4.6],[6.6,-4.6],[0,5.6]], 4:[[-6,-6],[6,-6],[-6,6.2],[6,6.2]]};
+  const layout = n => {                          /* центры тарелок, мм страницы */
+    if (n === 2) return [[30,66,1], [70,66,1]];
+    if (n === 3) return [[30,49.6,1], [70,49.6,1], [50,83.8,1]];
+    if (n === 4) return [[30,49.6,1], [70,49.6,1], [30,83.8,1], [70,83.8,1]];
+    const top = [[22.5,52.5,.76], [50,52.5,.76], [77.5,52.5,.76]];
+    return top.concat(n === 5 ? [[36.3,80,.76], [63.7,80,.76]] : [[22.5,80,.76], [50,80,.76], [77.5,80,.76]]);
+  };
+  let per = 3, n = 4, goal = null, solved = false, ready = false, busy = 0, shown = -1;
+
+  /* запись на карточке */
+  const c = document.createElement('canvas'); c.width = 768; c.height = 305;
+  const zt = new THREE.CanvasTexture(c); zt.colorSpace = THREE.SRGBColorSpace; zt.anisotropy = 4;
+  const line = (g, parts, y, size) => {
+    const w = () => { g.font = `700 ${size}px Arial`; return parts.reduce((v, p) => v + g.measureText(p[0]).width, 0); };
+    while (w() > 720 && size > 20) size -= 2;
+    let x = 384 - w() / 2;
+    for (const [s, col] of parts) { g.fillStyle = col; g.fillText(s, x, y); x += g.measureText(s).width; }
+  };
+  const raz = k => k >= 2 && k <= 4 ? 'раза' : 'раз';
+  const draw = k => {                            /* k – сколько тарелок уже полных */
+    const g = c.getContext('2d'); g.clearRect(0, 0, 768, 305); g.textBaseline = 'middle';
+    g.fillStyle = '#fff'; g.strokeStyle = '#e9c46a'; g.lineWidth = 8; g.beginPath(); g.roundRect(4, 4, 760, 297, 36); g.fill(); g.stroke();
+    const sum = [];
+    for (let i = 0; i < k; i++) sum.push([String(per), OR], [i < k - 1 ? ' + ' : '', INK]);
+    if (k > 1) sum.push([' = ', INK], [String(per * k), GR]);
+    line(g, k ? sum : [['считаем…', '#8a8494']], 65, k < n ? 76 : 70);
+    if (k === n) {
+      line(g, [[String(per), OR], [' · ', INK], [String(n), BL], [' = ', INK], [String(per * n), GR]], 162, 112);
+      line(g, [['по ', INK], [String(per), OR], [' груши взять ', INK], [String(n), BL], [' ' + raz(n), INK]], 254, 50);
+    }
+    zt.needsUpdate = true;
+  };
+  draw(n);
+
+  const hand = () => V(pyat.g.position.x + pyat.w * .3, pyat.g.position.y + pyat.h * .12, .12);
+  const throwPear = (p, wait) => { p.on = true; p.out = 0; p.t = 0; p.wait = wait; p.from.copy(hand()); busy++; };
+  /* разложить по тарелкам заново то, чего не хватает; лишнее убрать */
+  const arrange = gap => {
+    let q = 0;
+    layout(n).forEach(([x, y, s], i) => {
+      const P = plates[i]; P.go.set(X(x), Y(y), .05); P.sGo = s;
+      if (P.s < .02) P.pos.copy(P.go);
+    });
+    plates.forEach((P, i) => { if (i >= n) P.sGo = 0; });
+    pears.forEach((row, i) => row.forEach((p, j) => {
+      const need = i < n && j < per;
+      if (need && !p.on) throwPear(p, q++ * gap);
+      if (!need && p.on) { p.on = false; p.out = .001; }
+    }));
+  };
+  const check = () => {
+    if (goal && !solved && goal[0] === per && goal[1] === n) {
+      solved = true; yes(); burst(V(0, .1, .3)); burst(V(-.2, -.15, .3)); pyat.hop = now; $('#act').textContent = 'Ещё задание';
+    }
+  };
+  const change = (dPer, dN) => {
+    if (!ready) return;
+    const a = per + dPer, b = n + dN;
+    if (a < 2 || a > 4 || b < 2 || b > 6) { no(); return; }
+    per = a; n = b; if (solved) { goal = null; solved = false; $('#act').textContent = 'Задание'; }
+    shown = -1; ping(dPer + dN > 0 ? 520 : 420, .25, 'triangle', dPer + dN > 0 ? 880 : 260);
+    arrange(.07); check();
+  };
+  const ctl = document.createElement('div'); ctl.id = 'ctl'; $('#ui').appendChild(ctl);
+  for (const [name, a, b] of [['− тарелка', 0, -1], ['+ тарелка', 0, 1], ['− груша', -1, 0], ['+ груша', 1, 0]]) {
+    const el = document.createElement('button'); el.textContent = name; el.onclick = () => change(a, b); ctl.appendChild(el);
+  }
+
+  return {
+    act:'Задание',
+    born(){
+      zap.pic.material.map = zt; lift('zapis', .045, .2); lift('pyat', .08, .3);
+      layout(n).forEach(([x, y, s], i) => { const P = plates[i]; P.pos.set(X(x), Y(y), .004); P.go.set(X(x), Y(y), .05); P.s = P.sGo = s; });
+      after(1.1, () => { arrange(.3); ready = true; });
+    },
+    tick(dt){
+      for (const e of printed) { e.g.visible = false; e.sh.material.opacity = 0; }
+      const k = 1 - Math.exp(-dt * 7);
+      plates.forEach((P, i) => {
+        P.pos.lerp(P.go, k); P.s += (P.sGo - P.s) * k;
+        P.m.visible = P.b.visible = P.s > .03;
+        P.m.position.copy(P.pos); P.m.scale.setScalar(P.s);
+        P.b.position.set(P.pos.x - .148 * P.s, P.pos.y + .148 * P.s, P.pos.z + .002); P.b.scale.setScalar(Math.max(.01, P.s));
+      });
+      let full = 0;
+      pears.forEach((row, i) => {
+        const P = plates[i]; let here = 0;
+        row.forEach((p, j) => {
+          const [dx, dy] = SLOT[per][Math.min(j, per - 1)], to = V(P.pos.x + dx * P.s / 100, P.pos.y - dy * P.s / 100, P.pos.z + .012);
+          if (p.on) {
+            if (p.wait > 0) { p.wait -= dt; p.m.visible = false; return; }
+            p.m.visible = true; p.m.material.opacity = 1;
+            if (p.t < 1) {
+              p.t = Math.min(1, p.t + dt / .55);
+              const q = p.t, arc = Math.sin(q * Math.PI);
+              p.m.position.copy(p.from).lerp(to, q); p.m.position.y += arc * .14; p.m.position.z += arc * .16;
+              p.m.rotation.z = (1 - q) * 4; p.m.scale.setScalar(P.s * (1 + arc * .35)); p.m.renderOrder = 30;
+              if (p.t === 1) { busy--; ping(420 * 1.06 ** (i * per + j), .14, 'sine'); }
+            } else {
+              here++;
+              const h = p.hop ? clamp((now - p.hop) / .4) : 1;
+              p.m.position.copy(to); p.m.position.y += Math.sin(h * Math.PI) * (h > 0 ? .04 : 0); p.m.rotation.z = 0; p.m.scale.setScalar(P.s); p.m.renderOrder = 16;
+            }
+          } else if (p.out) {
+            if (p.t < 1) { p.t = 1; busy--; }
+            p.out += dt; p.m.position.y += dt * .7; p.m.material.opacity = clamp(1 - p.out * 3);
+            if (p.out > .34) { p.out = 0; p.m.visible = false; }
+          }
+        });
+        if (i < n && here === per && full === i) full = i + 1;
+      });
+      if (full !== shown) {
+        const first = shown >= 0 && full === n;
+        shown = full; draw(full);
+        if (first && !goal) { yes(); burst(V(zap.home.x, zap.home.y + .05, .2), 30); }
+      }
+      const j = pyat.hop ? (now - pyat.hop) : 9;
+      pyat.off.set(0, j < 1.2 ? Math.abs(Math.sin(j * 8)) * .05 * (1.2 - j) : 0, 0);
+      if (!ready) top_('');
+      else if (solved) top_(`Верно! ${per} · ${n} = ${per * n}<small>по ${per} груши взять ${n} ${raz(n)}</small>`);
+      else if (goal) top_(`Покажи ${goal[0]} · ${goal[1]}<small>на тарелках сейчас ${per} · ${n}</small>`);
+      else if (full < n) top_('Считаем груши<small>Пятёркин раскладывает поровну</small>');
+      else top_(`${per} · ${n} = ${per * n}<small>меняй тарелки и груши</small>`);
+    },
+    tap(hit){
+      const P = plates.map((p, i) => [p, i]).find(([p]) => hit.includes(p.m.userData.id));
+      if (!P || !ready) return;
+      const i = P[1]; pears[i].slice(0, per).forEach((p, j) => after(j * .25, () => { p.hop = now; ping(600 + j * 140, .18, 'triangle'); }));
+    },
+    extra:() => plates.map(p => p.m),
+    button(){
+      if (!ready) return;
+      let a, b; do { a = 2 + Math.floor(Math.random() * 3); b = 2 + Math.floor(Math.random() * 5); } while (a === per && b === n);
+      goal = [a, b]; solved = false; $('#act').textContent = 'Другое задание'; ping(520, .4, 'triangle', 1040);
+    },
+    state:() => ({per, n, goal, solved, full:shown, busy}),
+  };
+};
+
+/* ---------- дуб или дуп: парный согласный на конце ---------- */
+CARDS.soglasnye = () => {
+  const OR = '#d9730d', GR = '#1e7d3a', INK = '#0b1033';
+  /* до буквы, буква, её пара, после, слышу на конце, много: начало и конец, картинка, ширина, группа [dx, dy, ширина, зеркально] */
+  const W = {
+    dub:{a:'ду', ch:'б', alt:'п', b:'', snd:'п', m:['ду', 'ы'], hear:'[б]', pic:'dub_c', w:24, gr:[[-8.5,-.5,17],[8.5,-.5,17],[0,1,20.4]]},
+    nozh:{a:'но', ch:'ж', alt:'ш', b:'', snd:'ш', m:['но', 'и'], hear:'[ж]', pic:'nozh_r', w:22, gr:[[-9,-1,17],[0,0,18],[9,1,17]]},
+    glaz:{a:'гла', ch:'з', alt:'с', b:'', snd:'с', m:['гла', 'а'], hear:'[з]', pic:'glaz', w:28, gr:[[-8.6,0,16.5],[8.6,0,16.5,1]]},
+    flag:{a:'фла', ch:'г', alt:'к', b:'', snd:'к', m:['фла', 'и'], hear:'[г’]', pic:'flag', w:19, gr:[[-9,1,16],[9,1,16],[0,-.5,18]]},
+    tort:{a:'тор', ch:'т', alt:'д', b:'', snd:'т', m:['тор', 'ы'], hear:'[т]', pic:'tort', w:23, gr:[[-9,-1,16],[9,-1,16],[0,2,19]]},
+  };
+  const TILES = ['nozh', 'glaz', 'flag', 'tort'];
+  const w1 = E.w1, w2 = E.w2, kot = E.kot;
+  const hidden = [E.one, E.many];
+  const T2 = {}, ready2 = Promise.all(Object.entries(W).map(async ([id, w]) => T2[id] = await tex(`img/${w.pic}.png?v=1`)));
+  const G = new THREE.PlaneGeometry(1, 1);
+  const spr = order => { const m = new THREE.Mesh(G, new THREE.MeshBasicMaterial({transparent:true, depthTest:false, depthWrite:false, side:THREE.DoubleSide})); m.renderOrder = order; m.visible = false; world.add(m); return m; };
+  const single = spr(14); single.userData.id = 'single';
+  const group = [spr(15), spr(16), spr(17)];
+  const SC = [25, 46], GC = [75, 46.2];           /* центры «один» и «много», мм страницы */
+  let cur = 'dub', phase = 'start', tOut = 0, pop = 0, hop = 0, shake = 0;
+  const solved = new Set();
+  const fit = (mesh, id, width) => { const img = T2[id].image, k = img.height / img.width; let w = width / 100, h = w * k; if (h > .19) { w *= .19 / h; h = .19; } mesh.scale.set(w, h, 1); mesh.material.map = T2[id]; mesh.material.needsUpdate = true; return [w, h]; };
+
+  /* слова под картинками */
+  const cv = () => { const c = document.createElement('canvas'); c.width = 680; c.height = 280; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return {c, t, win:340}; };
+  const c1 = cv(), c2 = cv();
+  const drawWord = (o, pre, letter, col, post, cap) => {
+    const g = o.c.getContext('2d'); g.clearRect(0, 0, 680, 280); g.textBaseline = 'middle'; g.textAlign = 'left';
+    let size = 112; const win = () => size * .92;
+    const width = () => { g.font = `800 ${size}px UB, Arial`; return g.measureText(pre).width + win() + g.measureText(post).width; };
+    while (width() > 660 && size > 50) size -= 4;
+    let x = 340 - width() / 2;
+    g.fillStyle = INK; g.fillText(pre, x, 82); x += g.measureText(pre).width;
+    o.win = x + win() / 2;
+    if (letter) { g.fillStyle = col; g.textAlign = 'center'; g.fillText(letter, o.win, 82); g.textAlign = 'left'; }
+    else { g.fillStyle = '#fff3e0'; g.strokeStyle = OR; g.lineWidth = 8; g.setLineDash([16, 10]); g.beginPath(); g.roundRect(x + 6, 14, win() - 12, 134, 22); g.fill(); g.stroke(); g.setLineDash([]); g.fillStyle = OR; g.textAlign = 'center'; g.font = `800 ${size * .72}px UB, Arial`; g.fillText('?', o.win, 84); g.textAlign = 'left'; g.font = `800 ${size}px UB, Arial`; }
+    x += win(); g.fillStyle = INK; g.fillText(post, x, 82);
+    g.textAlign = 'left'; let cs = 74; g.font = `800 ${cs}px Arial`; while (g.measureText(cap).width > 664 && cs > 50) g.font = `800 ${cs -= 2}px Arial`; let cx = 340 - g.measureText(cap).width / 2;
+    for (const part of cap.split(/(\[[^\]]*\])/)) { g.fillStyle = part.startsWith('[') ? '#7b2d8e' : '#2f2745'; g.fillText(part, cx, 232); cx += g.measureText(part).width; }
+    o.t.needsUpdate = true;
+  };
+  const words = () => {
+    const w = W[cur], ok = solved.has(cur);
+    drawWord(c1, w.a, ok ? w.ch : '', GR, w.b, ok ? `пишу «${w.ch}»` : `на конце слышу [${w.snd}]`);
+    if (phase === 'many' && cur !== 'dub') drawWord(c2, w.m[0], '', OR, w.m[1], 'скажи вслух!');
+    else if (ok || phase === 'many') drawWord(c2, w.m[0], w.ch, OR, w.m[1], `слышу ${w.hear} – ясно!`);
+    else { const g = c2.c.getContext('2d'); g.clearRect(0, 0, 680, 280); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#8a8494'; g.font = '800 70px Arial'; g.fillText('много – это…', 340, 90); c2.t.needsUpdate = true; }
+  };
+  new FontFace('UB', 'url(../lib/Unbounded.ttf)', {weight:'200 900'}).load().then(f => { document.fonts.add(f); words(); }).catch(() => {});
+
+  /* галочки на проверенных словах и летящая буква */
+  const tick_ = canvasTex(128, 128, g => { g.fillStyle = GR; g.strokeStyle = '#fff'; g.lineWidth = 10; g.beginPath(); g.arc(64, 64, 56, 0, 7); g.fill(); g.stroke(); g.lineWidth = 14; g.lineCap = g.lineJoin = 'round'; g.beginPath(); g.moveTo(36, 66); g.lineTo(56, 86); g.lineTo(94, 44); g.stroke(); });
+  const marks = Object.fromEntries(TILES.map(id => { const m = spr(22); m.material.map = tick_; m.scale.set(.058, .058, 1); return [id, m]; }));
+  const fly = spr(40); let flying = null;
+  const flyLetter = ch => {
+    fly.material.map = canvasTex(128, 128, g => { g.fillStyle = OR; g.strokeStyle = '#fff'; g.lineWidth = 9; g.beginPath(); g.arc(64, 64, 56, 0, 7); g.fill(); g.stroke(); g.fillStyle = '#fff'; g.font = '800 80px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(ch, 64, 66); });
+    fly.material.needsUpdate = true;
+    const at = (e, o) => V(e.g.position.x + (o.win / 680 - .5) * e.w, e.g.position.y + e.h * .2, e.g.position.z + .02);
+    flying = {t:0, from:at(w2, c2), to:at(w1, c1)};
+  };
+  const nextWord = () => TILES.find(id => !solved.has(id) && id !== cur) || TILES.find(id => !solved.has(id));
+  const act = t => { $('#act').textContent = t; };
+  const show = id => {
+    cur = id; phase = 'ask'; pop = 0; tOut = 0; flying = null; fly.visible = false; panel();
+    words(); act('Много!'); ping(520, .3, 'triangle', 780);
+  };
+  const many = () => {
+    phase = 'many'; tOut = 0; words(); const w = W[cur];
+    w.gr.forEach((_, i) => after(.15 + i * .25, () => ping(440 * 1.2 ** i, .2, 'sine')));
+  };
+  const finish = () => {
+    const w = W[cur]; solved.add(cur); phase = 'done'; words(); flyLetter(w.ch);
+    after(.8, () => { yes(); burst(V(w1.home.x, w1.home.y + .03, .2), 34); hop = now; });
+    if (TILES.every(id => solved.has(id))) { after(1.6, () => { burst(V(-.2, 0, .3)); burst(V(.2, -.2, .3)); yes(); }); act('Заново'); } else act('Следующее слово');
+  };
+  const choose = ch => {
+    const w = W[cur];
+    if (ch !== w.ch) { no(); shake = .5; $('#panel p').textContent = `Нет. Скажи вслух: «${w.m[0]}${w.ch}${w.m[1]}». Слышно ${w.hear}.`; return; }
+    panel(); finish();
+  };
+  const ask = () => {
+    const w = W[cur];
+    panel('Какой звук?', `Скажи «много» вслух. Какой звук перед «${w.m[1]}»? Выбери букву.`, (Math.random() < .5 ? [w.ch, w.alt] : [w.alt, w.ch]).map(ch => [ch, () => choose(ch), 'big']));
+  };
+
+  return {
+    act:'Проверить слово',
+    born(){
+      w1.pic.material.map = c1.t; w2.pic.material.map = c2.t; words();
+      lift('w1', .04, .2); lift('w2', .04, .3); lift('kot', .08, .4); TILES.forEach((id, i) => lift('t_' + id, .035, .5 + i * .12));
+      ready2.then(() => {
+        phase = 'ask'; pop = 0; words();
+        after(1.4, () => { if (cur === 'dub' && phase === 'ask') many(); });
+        after(3.3, () => { if (cur === 'dub' && phase === 'many') finish(); });
+      });
+    },
+    tick(dt){
+      for (const e of hidden) { e.g.visible = false; e.sh.material.opacity = 0; }
+      w1.sh.material.opacity = w2.sh.material.opacity = 0;
+      const w = W[cur], live = phase !== 'start';
+      pop = Math.min(1, pop + dt * 2.5); tOut += dt; shake = Math.max(0, shake - dt);
+      if (live) {
+        const [sw, sh] = fit(single, cur, w.w), s = ease(pop);
+        single.visible = true; single.scale.set(sw * s, sh * s, 1);
+        single.position.set(X(SC[0]) + Math.sin(shake * 45) * .012 * (shake > 0), Y(SC[1]) + Math.sin(now * 2) * .004, .045);
+        const out = phase === 'many' || phase === 'done';
+        group.forEach((m, i) => {
+          const q = w.gr[i]; m.visible = false; if (!out || !q) return;
+          const t = phase === 'done' ? 1 : clamp((tOut - .1 - i * .25) / .55); if (t <= 0) return;
+          const [gw, gh] = fit(m, cur, q[2]), k = ease(t), arc = Math.sin(t * Math.PI);
+          m.visible = true; m.scale.set(gw * (q[3] ? -1 : 1), gh, 1);
+          m.position.set(X(SC[0]) + (X(GC[0] + q[0]) - X(SC[0])) * k, Y(SC[1]) + (Y(GC[1] + q[1]) - Y(SC[1])) * k + arc * .13 + (t === 1 ? Math.sin(now * 3 + i * 2) * .004 : 0), .045 + arc * .15 + i * .002);
+          m.material.rotation = 0;
+        });
+        if (phase === 'many' && cur !== 'dub' && tOut > .3 + w.gr.length * .25 + .3 && $('#panel').style.display !== 'block') ask();
+      }
+      if (flying) {
+        flying.t += dt / .75; const t = clamp(flying.t), arc = Math.sin(t * Math.PI);
+        fly.visible = t < 1; fly.position.copy(flying.from).lerp(flying.to, ease(t)); fly.position.y += arc * .12; fly.position.z += arc * .18; fly.scale.setScalar(.075 * (1 + arc * .5));
+        if (t >= 1) flying = null;
+      }
+      TILES.forEach((id, i) => {
+        const e = E['t_' + id], on = id === cur;
+        e.off.set(0, 0, on ? .05 : Math.sin(now * 2 + i) * .004); e.sGo = on ? 1.08 : 1;
+        const m = marks[id]; m.visible = solved.has(id); m.position.set(e.g.position.x + e.w * e.s * .4, e.g.position.y + e.h * e.s * .36, e.g.position.z + .006);
+      });
+      const j = hop ? now - hop : 9;
+      kot.off.set(0, j < 1.2 ? Math.abs(Math.sin(j * 8)) * .045 * (1.2 - j) : 0, 0);
+      if (TILES.every(id => solved.has(id)) && phase === 'done') top_('Все слова проверены!<small>4 из 4 – молодец</small>');
+      else if (phase === 'ask') top_(cur === 'dub' ? 'Дуб или дуп?<small>скажем «много» и услышим</small>' : `${w.a}?${w.b} – на конце слышу [${w.snd}]<small>нажми «Много!»</small>`);
+      else if (phase === 'many') top_(cur === 'dub' ? 'Много – дубы!<small>теперь звук [б] слышен ясно</small>' : 'Много – это…<small>скажи вслух и выбери букву</small>');
+      else if (phase === 'done') top_(`${w.a}${w.ch}${w.b} – ${w.m[0]}${w.ch}${w.m[1]}<small>${cur === 'dub' ? 'теперь нажми на картинку внизу' : `слышу ${w.hear} – пишу «${w.ch}»`}</small>`);
+      else top_('');
+    },
+    tap(hit){
+      const t = hit.find(i => i && i.startsWith('t_'));
+      if (t) { const id = t.slice(2); if (phase === 'start') return; if (solved.has(id)) { cur = id; phase = 'done'; pop = 0; tOut = 9; panel(); words(); act(nextWord() ? 'Следующее слово' : 'Заново'); ping(700, .3); } else show(id); return; }
+      if (hit.includes('single')) { shake = .5; ping(600, .2, 'triangle', 900); }
+    },
+    extra:() => [single],
+    button(){
+      if (phase === 'many' && cur !== 'dub') return;
+      if (phase === 'ask' && cur !== 'dub') return many();
+      const n = nextWord();
+      if (n) return show(n);
+      if (phase !== 'start') { solved.clear(); show('nozh'); }
+    },
+    state:() => ({cur, phase, solved:[...solved]}),
+  };
+};
+
+/* ---------- где котёнок: in, on, under, near ---------- */
+CARDS.where = () => {
+  const {tbl, box, bfront} = E;
+  const printed = [E.k_in, E.k_on, E.k_under, E.k_near];
+  /* зона: где сидит котёнок, слово, чтение, предмет, по-русски, что сделать; плашка на карточке (мм страницы) */
+  const Z = {
+    in:   {at:E.k_in,    tr:'ин',   ru:'в',     obj:'the box',   otr:'зэ бокс',  is:'в ящике',      put:'в ящик',        pill:[66.8, 47.6]},
+    on:   {at:E.k_on,    tr:'он',   ru:'на',    obj:'the table', otr:'зэ тэйбл', is:'на столе',     put:'на стол',       pill:[29.2, 38]},
+    under:{at:E.k_under, tr:'андэ', ru:'под',   obj:'the table', otr:'зэ тэйбл', is:'под столом',   put:'под стол',      pill:[33.2, 96.4]},
+    near: {at:E.k_near,  tr:'ниэ',  ru:'около', obj:'the box',   otr:'зэ бокс',  is:'около ящика',  put:'около ящика',   pill:[82.1, 96.4]},
+  };
+  const NAMES = Object.keys(Z), Zh = .04;
+  const pos = k => V(Z[k].at.home.x, Z[k].at.home.y, Zh);
+  const live = plane(.123, .18, T.k_on, 12); live.userData.id = 'live'; live.visible = false; world.add(live);
+  const shade = plane(.12, .035, softDisc, 7); shade.visible = false; world.add(shade);
+  const ringTex = canvasTex(256, 160, g => { g.shadowColor = '#ffe45c'; g.shadowBlur = 22; g.strokeStyle = '#ffd21f'; g.lineWidth = 12; g.beginPath(); g.roundRect(24, 24, 208, 112, 30); g.stroke(); g.stroke(); });
+  const ring = plane(.262, .17, ringTex, 6); ring.visible = false; world.add(ring);
+
+  let mode = 'start', where = 'near', hop = null, grab = null, goal = null, score = 0, note = '', noteId = 0, jump = 0;
+  const sent = k => `The cat is ${k} ${Z[k].obj}.<small>[зэ кэт из ${Z[k].tr} ${Z[k].otr}] – котёнок ${Z[k].is}</small>`;
+  const say = (html, sec = 0) => { note = html; const n = ++noteId; if (sec) after(sec, () => { if (n === noteId) note = ''; }); };
+  const lit = k => { ring.visible = !!k; if (k) ring.position.set(X(Z[k].pill[0]), Y(Z[k].pill[1]), .006); };
+  const settle = k => { where = k; live.position.copy(pos(k)); live.renderOrder = k === 'in' ? 9 : 12; };
+  const go = (k, then, dur = .6, high = .11) => { lit(null); live.renderOrder = 30; hop = {from:live.position.clone(), to:pos(k), t:0, dur, high, k, then}; ping(380, dur * .5, 'sine', 760); };
+  const land = k => { settle(k); lit(k); ping({in:523, on:784, under:330, near:659}[k], .22, 'triangle'); };
+  const act = t => { $('#act').textContent = t; };
+
+  /* показ: котёнок сам прыгает по четырём местам */
+  const DEMO = ['in', 'on', 'under', 'near'];
+  let demoId = 0;
+  const demo = i => {
+    const id = demoId;
+    if (mode !== 'demo') return;
+    if (i >= DEMO.length) { mode = 'free'; lit(null); say(''); return; }
+    go(DEMO[i], () => { say(sent(DEMO[i])); after(1.5, () => { if (id === demoId) demo(i + 1); }); });
+  };
+  const stopDemo = () => { demoId++; if (mode === 'demo' || mode === 'start') mode = 'free'; };
+
+  const newTask = () => {
+    let k; do k = NAMES[Math.floor(Math.random() * 4)]; while (k === where || k === goal);
+    stopDemo(); panel(); mode = 'task'; goal = k; say(''); lit(null); act('Другое задание'); ping(520, .4, 'triangle', 1040);
+  };
+  const quiz = () => {
+    if (mode === 'start') return;
+    let k; do k = NAMES[Math.floor(Math.random() * 4)]; while (k === where);
+    stopDemo(); panel(); mode = 'quiz'; goal = k; say(''); act('Задание');
+    go(k, () => {
+      settle(k);
+      panel('Where’s the cat?', 'Где котёнок? Выбери слово.', NAMES.map(w => [w, () => answer(w), 'sm']));
+    });
+  };
+  const answer = w => {
+    if (mode !== 'quiz') return;
+    if (w !== goal) { no(); jump = now; $('#panel p').textContent = `Нет. ${w} – это «${Z[w].ru}». А котёнок ${Z[goal].is}.`; return; }
+    panel(); mode = 'free'; score++; yes(); burst(V(live.position.x, live.position.y, .2)); lit(goal); jump = now;
+    say(`Yes! It’s ${goal} ${Z[goal].obj}.<small>верно: котёнок ${Z[goal].is} · угадано: ${score}</small>`);
+  };
+
+  /* куда отпустили котёнка */
+  const zoneAt = p => {
+    const right = box.home.x + box.w / 2;
+    if (p.x > right - .025) return 'near';
+    if (p.x >= box.home.x - box.w / 2 - .015) return p.y < box.home.y - box.h / 2 - .02 ? 'near' : 'in';
+    return p.y > tbl.home.y + tbl.h * .2 ? 'on' : 'under';
+  };
+  const drop = k => {
+    if (mode === 'task' && goal) {
+      if (k === goal) {
+        score++; yes(); burst(V(live.position.x, live.position.y, .2)); burst(V(0, .2, .25), 24); jump = now; mode = 'free'; act('Ещё задание');
+        say(`Yes! The cat is ${k} ${Z[k].obj}.<small>верно: котёнок ${Z[k].is} · выполнено: ${score}</small>`); goal = null;
+      } else { after(.15, no); say(`Это ${k} – «${Z[k].ru}».<small>а нужно ${goal} ${Z[goal].obj} – ${Z[goal].put}</small>`, 3.5); }
+    } else say(sent(k));
+  };
+
+  const ctl = document.createElement('div'); ctl.id = 'ctl'; $('#ui').appendChild(ctl);
+  const ask = document.createElement('button'); ask.textContent = 'Where’s the cat? Угадай'; ask.onclick = quiz; ctl.appendChild(ask);
+
+  return {
+    act:'Задание',
+    born(){
+      lift('tbl', Zh, .15); lift('box', Zh, .3); lift('bfront', Zh, .3);
+      live.position.copy(pos('near')); live.visible = shade.visible = true;
+      after(1, () => { if (mode === 'start') { mode = 'demo'; demo(0); } });
+    },
+    tick(dt){
+      for (const e of printed) { e.g.visible = false; e.sh.material.opacity = 0; }
+      bfront.sh.material.opacity = 0; box.pic.renderOrder = 8; bfront.pic.renderOrder = 10; tbl.pic.renderOrder = 8; E.bear.pic.renderOrder = 9;
+      if (hop) {
+        hop.t = Math.min(1, hop.t + dt / hop.dur);
+        const q = hop.t, arc = Math.sin(q * Math.PI);
+        live.position.copy(hop.from).lerp(hop.to, ease(q)); live.position.y += arc * hop.high; live.position.z += arc * .09;
+        live.scale.set(1 + arc * .2, 1 + arc * .2, 1); live.rotation.z = Math.sin(q * Math.PI * 2) * .25;
+        if (q === 1) { const h = hop; hop = null; live.rotation.z = 0; live.scale.set(1, 1, 1); land(h.k); h.then && h.then(); }
+      } else if (grab) {
+        live.scale.set(1.18, 1.18, 1); live.rotation.z = Math.sin(now * 9) * .08; live.renderOrder = 30;
+      } else {
+        const j = jump ? now - jump : 9, base = pos(where);
+        const sm = where === 'under' ? .8 : 1; live.scale.set(sm, sm * (1 + Math.sin(now * 3) * .015), 1); live.rotation.z = 0;
+        live.position.set(base.x, base.y + (j < 1 ? Math.abs(Math.sin(j * 9)) * .035 * (1 - j) : 0), Zh);
+      }
+      const behind = live.renderOrder === 9;
+      shade.visible = live.visible && !behind && !hop;
+      shade.position.set(live.position.x + .008, live.position.y - .088 * (where === 'under' ? .8 : 1), Zh - .002); shade.material.opacity = grab ? .25 : .4;
+      if (ring.visible) ring.scale.setScalar(1 + Math.sin(now * 6) * .04);
+      if (note) top_(note);
+      else if (mode === 'task') top_(`Put the cat ${goal} ${Z[goal].obj}!<small>[пут зэ кэт ${Z[goal].tr} ${Z[goal].otr}] – посади котёнка ${Z[goal].put}</small>`);
+      else if (mode === 'free') top_('Двигай котёнка пальцем!<small>в ящик, на стол, под стол или рядом</small>');
+      else if (mode === 'quiz') top_('Смотри, куда прыгнул котёнок!');
+      else top_('');
+    },
+    z:() => Zh,
+    down(p){
+      if (mode === 'quiz' || hop && mode !== 'demo') return false;
+      if (Math.abs(p.x - live.position.x) > .085 || Math.abs(p.y - live.position.y) > .11) return false;
+      stopDemo(); hop = null; grab = {dx:live.position.x - p.x, dy:live.position.y - p.y, from:where, moved:0, x:p.x, y:p.y};
+      lit(null); say(''); ping(900, .12, 'sine', 1300); return true;
+    },
+    move(p){
+      if (!grab) return;
+      grab.moved = Math.max(grab.moved, Math.hypot(p.x - grab.x, p.y - grab.y));
+      live.position.set(Math.max(-.44, Math.min(.44, p.x + grab.dx)), Math.max(Y(96), Math.min(Y(40), p.y + grab.dy)), Zh);
+      const k = zoneAt(live.position); if (k !== grab.over) { grab.over = k; lit(k); ping(1100, .05, 'sine', 1200); }
+    },
+    up(){
+      if (!grab) return; const g = grab; grab = null;
+      if (g.moved < .02) { settle(g.from); lit(g.from); jump = now; say(sent(g.from), mode === 'task' ? 2.5 : 0); return; }
+      const k = zoneAt(live.position); go(k, () => drop(k), .28, .02);
+    },
+    tap(hit){
+      if (hit.includes('live')) { if (!hop) { jump = now; lit(where); if (mode === 'free') say(sent(where)); if (mode === 'task') say(sent(where), 2.5); ping(900, .2, 'sine', 1400); } return; }
+      if (mode === 'quiz') return;
+      if (hit.includes('tbl')) { say('table<small>[тэйбл] – стол</small>', 2.5); ping(500, .3); }
+      else if (hit.includes('box') || hit.includes('bfront')) { say('box<small>[бокс] – ящик, коробка</small>', 2.5); ping(500, .3); }
+    },
+    extra:() => [live],
+    button(){ if (mode !== 'start') newTask(); },
+    state:() => ({mode, where, goal, score, busy:!!hop}),
+  };
+};
+
+/* ---------- порядок действий: три ступеньки ---------- */
+CARDS.poryadok = () => {
+  const {st0, st1, st2, kit} = E, ST = [st0, st1, st2];
+  const COL = ['#c62828', '#1571b8', '#1e7d3a'], NAVY = '#0a1038';
+  const WHY = ['сначала скобки', 'потом умножение и деление', 'в конце сложение и вычитание'];
+  const PRIM = [
+    ['70', ':', '(', '3', '+', '7', ')', '+', '24'],
+    ['5', '+', '4', '·', '3'],
+    ['(', '9', '+', '6', ')', ':', '3'],
+    ['40', '–', '24', ':', '6'],
+    ['24', ':', '6', '·', '2'],
+    ['9', '–', '3', '+', '2'],
+    ['6', '·', '(', '8', '–', '5', ')', '+', '12'],
+    ['50', '–', '(', '18', '+', '7', ')'],
+    ['36', ':', '4', '+', '5', '·', '3'],
+    ['80', '–', '9', '·', '7', '+', '4'],
+    ['(', '45', '–', '17', ')', ':', '4', '·', '5'],
+    ['18', ':', '2', '–', '(', '12', '–', '7', ')'],
+  ];
+  const isOp = t => t === '+' || t === '–' || t === '·' || t === ':';
+  /* какое действие сейчас: номер знака в записи и номер ступеньки */
+  const next = tok => {
+    const a = tok.indexOf('('), b = a < 0 ? tok.length : tok.indexOf(')', a);
+    const find = list => { for (let i = a + 1; i < b; i++) if (list.includes(tok[i])) return i; return -1; };
+    let i = find(['·', ':']); const md = i >= 0; if (!md) i = find(['+', '–']);
+    return i < 0 ? null : {i, step:a >= 0 ? 0 : md ? 1 : 2};
+  };
+  const calc = (x, op, y) => op === '+' ? x + y : op === '–' ? x - y : op === '·' ? x * y : x / y;
+  const solve = (tok, i) => {
+    const x = +tok[i - 1], y = +tok[i + 1], r = calc(x, tok[i], y), out = tok.slice();
+    out.splice(i - 1, 3, String(r));
+    const j = i - 1;
+    if (out[j - 1] === '(' && out[j + 1] === ')') { out.splice(j + 1, 1); out.splice(j - 1, 1); return {out, at:j - 1, text:`${x} ${tok[i]} ${y} = ${r}`}; }
+    return {out, at:j, text:`${x} ${tok[i]} ${y} = ${r}`};
+  };
+
+  /* доска с примером – на месте напечатанного разбора */
+  const BW = 1024, BH = 517, cnv = document.createElement('canvas'); cnv.width = BW; cnv.height = BH;
+  const g = cnv.getContext('2d'), btex = new THREE.CanvasTexture(cnv); btex.colorSpace = THREE.SRGBColorSpace; btex.anisotropy = 4;
+  const Zb = .006, bx = X(50), by = Y(97.8), board = plane(.854, .434, btex, 14); board.userData.id = 'board'; board.position.set(bx, by, Zb); board.visible = false; world.add(board);
+
+  let tok = [], hist = [], signs = [], mode = 'start', score = 0, num = 0, pop = -1, popAt = 0, flash = null, flashAt = 0, hop = 0, note = '', noteId = 0, demoId = 0, errors = 0, press = null;
+  const say = (html, sec = 0) => { note = html; const n = ++noteId; if (sec) after(sec, () => { if (n === noteId) note = ''; }); };
+  const act = t => { $('#act').textContent = t; };
+
+  const draw = () => {
+    g.clearRect(0, 0, BW, BH);
+    g.fillStyle = '#fff'; g.strokeStyle = '#e9c46a'; g.lineWidth = 7; g.beginPath(); g.roundRect(5, 5, BW - 10, BH - 10, 36); g.fill(); g.stroke();
+    g.textBaseline = 'middle'; g.textAlign = 'center';
+    let size = 130, ws, total;
+    const measure = () => { g.font = `800 ${size}px Arial`; ws = tok.map(t => isOp(t) ? size * .98 : g.measureText(t).width + (t === '(' || t === ')' ? 0 : size * .08)); total = ws.reduce((s, w) => s + w, 0); };
+    measure(); while (total > BW - 70 && size > 70) { size -= 4; measure(); }
+    let x = (BW - total) / 2; signs = [];
+    const done = !next(tok), t = now - popAt;
+    tok.forEach((tk, i) => {
+      const cx = x + ws[i] / 2, cy = 150; x += ws[i];
+      g.font = `800 ${size}px Arial`;
+      if (isOp(tk)) {
+        const wrong = flash === i && now - flashAt < .7;
+        g.fillStyle = wrong ? '#ffd3d0' : '#fff1c4'; g.strokeStyle = wrong ? COL[0] : '#d99a1c'; g.lineWidth = 6;
+        g.beginPath(); g.arc(cx + (wrong ? Math.sin(now * 45) * 9 : 0), cy, size * .42, 0, 7); g.fill(); g.stroke();
+        g.fillStyle = NAVY; g.fillText(tk, cx + (wrong ? Math.sin(now * 45) * 9 : 0), cy + size * .02);
+        signs.push({i, u:cx / BW, v:cy / BH});
+      } else {
+        const big = i === pop && t < .5 ? 1 + .25 * Math.sin(t / .5 * Math.PI) : 1;
+        g.font = `800 ${size * big}px Arial`; g.fillStyle = done ? COL[2] : i === pop ? '#c65d00' : NAVY; g.fillText(tk, cx, cy);
+      }
+    });
+    hist.forEach((h, n) => {
+      const y = 285 + n * (hist.length > 3 ? 58 : 76);
+      g.fillStyle = COL[h.step]; g.beginPath(); g.arc(120, y, 28, 0, 7); g.fill();
+      g.fillStyle = '#fff'; g.font = '800 36px Arial'; g.fillText(n + 1, 120, y + 2);
+      g.textAlign = 'left'; g.fillStyle = NAVY; g.font = '800 58px Arial'; g.fillText(h.text, 175, y + 2);
+      g.textAlign = 'right'; g.fillStyle = COL[h.step]; g.font = '700 44px Arial'; g.fillText(['скобки', h.text.includes('·') ? 'умножение' : 'деление', h.text.includes('+') ? 'сложение' : 'вычитание'][h.step], BW - 55, y + 2);
+      g.textAlign = 'center';
+    });
+    if (!hist.length) { g.fillStyle = '#6a6255'; g.font = '700 46px Arial'; g.fillText('Какой знак считаем первым?', BW / 2, 340); g.fillText('Нажми на него!', BW / 2, 405); }
+    btex.needsUpdate = true;
+  };
+
+  /* котёнок прыгает на ступеньку, ступенька подрастает */
+  const onStep = s => {
+    const e = ST[s], top = e.home.y + e.h / 2;
+    const k = s === 2 ? .84 : .72; kit.go.set(e.home.x, top + kit.h * k * .44, .06); kit.sGo = k; hop = now;
+    ST.forEach((st, i) => st.sGo = i === s ? 1.07 : 1);
+    ping([392, 523, 659][s], .3, 'triangle');
+  };
+  const apply = (i, step) => {
+    const r = solve(tok, i); tok = r.out; hist.push({step, text:r.text}); pop = r.at; popAt = now; onStep(step);
+    burst(V(bx + (r.at + .5) / tok.length * .5 - .25, by + .13, .1), 22);
+    if (!next(tok)) after(.5, () => { yes(); burst(V(0, .1, .25), 50); });
+  };
+  const load = k => { num = k; tok = PRIM[k].slice(); hist = []; pop = -1; errors = 0; ST.forEach(st => st.sGo = 1); };
+
+  /* показ: первый пример решается сам */
+  const demo = () => {
+    const id = demoId;
+    if (mode !== 'demo') return;
+    const n = next(tok);
+    if (!n) { say(`Ответ: ${tok[0]}<small>теперь твоя очередь</small>`); after(2.6, () => { if (id === demoId) start(); }); return; }
+    onStep(n.step); say(`Шаг ${hist.length + 1}: ${WHY[n.step]}<small>${tok[n.i - 1]} ${tok[n.i]} ${tok[n.i + 1]}</small>`);
+    flash = null;
+    after(1.3, () => { if (id !== demoId) return; apply(n.i, n.step); after(1.2, () => { if (id === demoId) demo(); }); });
+  };
+  const start = () => { demoId++; mode = 'play'; load(num + 1 < PRIM.length ? num + 1 : 1); say(''); act('Другой пример'); onStep(2); ST[2].sGo = 1; };
+
+  const press_ = i => {
+    const n = next(tok); if (!n) return;
+    if (i === n.i) {
+      apply(n.i, n.step);
+      if (!next(tok)) { score++; mode = 'done'; act('Ещё пример'); say(`Верно! Ответ: ${tok[0]}<small>решено примеров: ${score}</small>`); }
+      else say(`Да! ${WHY[n.step]}<small>какой знак дальше?</small>`, 2.2);
+    } else {
+      flash = i; flashAt = now; errors++; no();
+      const mine = ['+', '–'].includes(tok[i]) ? 2 : 1;
+      const why = n.step === 0 ? 'Сначала то, что в скобках!' : mine > n.step ? 'Сначала умножение и деление!' : 'На одной ступеньке – слева направо!';
+      say(`${why}<small>${errors > 1 ? 'посмотри, куда прыгнул котёнок' : 'подумай ещё'}</small>`, 3);
+      if (errors > 1) onStep(n.step);
+    }
+  };
+
+  const uv = p => ({u:(p.x - bx) / .854 + .5, v:.5 - (p.y - by) / .434});
+  const signAt = p => {
+    const {u, v} = uv(p); if (u < 0 || u > 1 || v < 0 || v > .6) return null;
+    let best = null, d = .07;
+    for (const s of signs) { const q = Math.abs(s.u - u); if (q < d) { d = q; best = s; } }
+    return best;
+  };
+
+  return {
+    act:'Мой пример',
+    born(){
+      lift('st0', .032, .25); lift('st1', .022, .5); lift('st2', .012, .75); lift('kit', .06, 1);
+      load(0); board.visible = true;
+      after(1.8, () => { if (mode === 'start') { mode = 'demo'; demo(); } });
+    },
+    tick(){
+      kit.pic.renderOrder = 20; board.visible = born !== null;
+      const t = now - hop; kit.off.y = t < .55 ? Math.sin(t / .55 * Math.PI) * .07 : 0;
+      kit.pic.rotation.z = t < .55 ? Math.sin(t / .55 * Math.PI * 2) * .18 : 0;
+      draw();
+      top_(note || (mode === 'play' ? 'Нажми знак, который считаем первым<small>котёнок прыгнет на нужную ступеньку</small>' : mode === 'start' ? 'Три ступеньки<small>сначала верхняя – красная</small>' : ''));
+    },
+    z:() => Zb,
+    down(p){ const s = signAt(p); if (!s) return false; press = s; return true; },
+    move(){},
+    up(){
+      const s = press; press = null; if (!s) return;
+      if (mode === 'demo' || mode === 'start') { start(); return; }
+      if (mode === 'play') press_(s.i);
+    },
+    tap(hit){
+      const s = ['st0', 'st1', 'st2'].findIndex(id => hit.includes(id));
+      if (s >= 0) { say(`${['( )', '· и :', '+ и –'][s]}<small>${WHY[s]}${s ? ' – слева направо' : ''}</small>`, 2.5); ping([392, 523, 659][s], .3, 'triangle'); }
+      else if (hit.includes('kit')) { hop = now; ping(900, .2, 'sine', 1400); if (mode === 'play') say('Начинай с красной!<small>скобки, потом · и :, потом + и –</small>', 2.5); }
+    },
+    extra:() => [board],
+    button(){ if (mode !== 'start') start(); },
+    state:() => {
+      const n = next(tok);
+      view.scene.updateMatrixWorld(true);
+      const r = view.renderer.domElement.getBoundingClientRect();
+      const pts = signs.map(s => { const v = V(bx + (s.u - .5) * .854, by + (.5 - s.v) * .434, Zb).applyMatrix4(world.matrixWorld).project(view.camera); return {i:s.i, x:r.left + (v.x + 1) / 2 * r.width, y:r.top + (1 - v.y) / 2 * r.height}; });
+      return {mode, score, expr:tok.join(' '), right:n && n.i, steps:hist.map(h => h.step), signs:pts};
+    },
+  };
+};
+
+/* ---------- сыщик букв: безударный гласный в корне ---------- */
+CARDS.syshik = () => {
+  const {kot, p_a, w_a, p_b, w_b} = E;
+  const RED = '#c62828', NAVY = '#0a1038', OR = '#d9600a', U = '\u0301';
+  const TILES = ['lisa', 'sova', 'reka', 'voda'];
+  /* до гласной, буква, другая буква, после, проверочное [до, ударная, после], слова, которые не помогут */
+  const W = {
+    lisa:{a:'л', ch:'и', alt:'е', b:'са' + U, pr:['л', 'и' + U, 'сы'], bad:['лиси\u0301чка', 'лисёнок'], pic:'u_lisa.png'},
+    sova:{a:'с', ch:'о', alt:'а', b:'ва' + U, pr:['с', 'о' + U, 'вы'], bad:['сови\u0301ный', 'совёнок'], pic:'u_sova.png'},
+    reka:{a:'р', ch:'е', alt:'и', b:'ка' + U, pr:['р', 'е' + U, 'чка'], bad:['речно\u0301й', 'реки\u0301'], pic:'u_reka.jpg'},
+    voda:{a:'в', ch:'о', alt:'а', b:'да' + U, pr:['в', 'о' + U, 'ды'], bad:['води\u0301чка', 'водяно\u0301й'], pic:'u_voda.png'},
+  };
+  const prov = w => w.pr.join('');
+  const IM = {};
+  const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return {c, g:c.getContext('2d'), t}; };
+  /* слово по частям: [текст, цвет] или null – окошко с вопросом; вернуть середину окошка */
+  const word = (g, cx, cy, size, parts) => {
+    g.font = `800 ${size}px UB, Arial`; g.textBaseline = 'middle'; g.textAlign = 'left';
+    const ww = p => p === null ? size * .9 : g.measureText(p[0]).width;
+    let x = cx - parts.reduce((s, p) => s + ww(p), 0) / 2, win = null;
+    for (const p of parts) {
+      const step = ww(p);
+      if (p === null) {
+        win = x + size * .45; g.fillStyle = '#fff3e0'; g.strokeStyle = OR; g.lineWidth = size * .06; g.setLineDash([size * .13, size * .08]);
+        g.beginPath(); g.roundRect(x + size * .05, cy - size * .56, size * .8, size * 1.1, size * .18); g.fill(); g.stroke(); g.setLineDash([]);
+        g.fillStyle = OR; g.textAlign = 'center'; g.font = `800 ${size * .7}px UB, Arial`; g.fillText('?', win, cy); g.textAlign = 'left'; g.font = `800 ${size}px UB, Arial`;
+      } else { g.fillStyle = p[1]; g.fillText(p[0], x, cy); }
+      x += step;
+    }
+    return win;
+  };
+
+  /* два примера на самой карточке */
+  const D = {
+    a:{e:w_a, cv:mk(784, 152), st:'q', ch:'о', q:[['г', NAVY], null, ['ра' + U, NAVY]], pr:[['г', NAVY], ['о' + U, RED], ['ры', NAVY]], ok:[['г', NAVY], ['о', RED], ['ра' + U, NAVY]],
+       ask:'г?ра\u0301 – гласная под подозрением!', help:'Изменим слово: много – го\u0301ры<small>под ударением слышно [о]</small>', done:'Пишем «о»: гора\u0301'},
+    b:{e:w_b, cv:mk(784, 152), st:'q', ch:'е', q:[['л', NAVY], null, ['сни' + U + 'к', NAVY]], pr:[['л', NAVY], ['е', RED], ['с', NAVY]], ok:[['л', NAVY], ['е', RED], ['сни' + U + 'к', NAVY]],
+       ask:'л?сни\u0301к – кого позвать на помощь?', help:'Позовём родню: лес<small>под ударением слышно [е]</small>', done:'Пишем «е»: лесни\u0301к'},
+  };
+  const drawSide = k => { const d = D[k], g = d.cv.g; g.clearRect(0, 0, 784, 152); d.win = word(g, 392, 82, 108, d[d.st]) ?? d.win; d.cv.t.needsUpdate = true; };
+
+  const spr = (w, h, map, order) => { const m = plane(w, h, map, order); m.visible = false; world.add(m); return m; };
+  /* «много гор» и лес поверх лесника */
+  const gory = [-.12, 0, .12].map((dx, i) => spr(.135, .135 * p_a.h / (p_a.w * .66), T.p_a, 16 + i));
+  const lesC = mk(768, 308), les = spr(p_b.w, p_b.h, lesC.t, 16);
+
+  /* доска с делом – поверх двух примеров */
+  const B = mk(1032, 533), bx = X(50), by = Y(73), board = spr(.86, .444, B.t, 30); board.userData.id = 'board';
+  const fly = spr(.075, .075, null, 40); let flying = null;
+
+  let mode = 'start', cur = null, note = '', noteId = 0, demoId = 0, popA = 0, popB = 0, popBd = 0, hop = 0, shake = 0, winX = 0;
+  const solved = new Set();
+  const say = (html, sec = 0) => { note = html; const n = ++noteId; if (sec) after(sec, () => { if (n === noteId) note = ''; }); };
+  const act = t => { $('#act').textContent = t; };
+  const isBoard = () => mode === 'pick' || mode === 'letter' || mode === 'done';
+
+  const drawBoard = () => {
+    const g = B.g, w = W[cur]; g.clearRect(0, 0, 1032, 533);
+    g.fillStyle = '#fff'; g.strokeStyle = '#e9c46a'; g.lineWidth = 10; g.beginPath(); g.roundRect(6, 6, 1020, 521, 40); g.fill(); g.stroke();
+    g.fillStyle = '#6a6255'; g.font = '800 40px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(`Дело № ${TILES.indexOf(cur) + 1}`, 200, 56);
+    const im = IM[cur] && IM[cur].image;
+    if (im) { const s = Math.min(320 / im.width, 390 / im.height); g.drawImage(im, 200 - im.width * s / 2, 290 - im.height * s / 2, im.width * s, im.height * s); }
+    const ok = mode === 'done';
+    winX = word(g, 690, 140, 136, [[w.a, NAVY], ok ? [w.ch, RED] : null, [w.b, NAVY]]) ?? winX;
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    if (mode === 'pick') {
+      g.fillStyle = '#7b2d8e'; g.font = '800 48px Arial'; g.fillText('Какое слово поможет?', 690, 320);
+      g.fillStyle = '#6a6255'; g.font = '700 40px Arial'; g.fillText('ищи, где эта гласная', 690, 392); g.fillText('под ударением', 690, 444);
+    } else {
+      g.fillStyle = '#6a6255'; g.font = '800 40px Arial'; g.fillText('проверочное слово:', 690, 290);
+      word(g, 690, 385, 108, [[w.pr[0], NAVY], [w.pr[1], RED], [w.pr[2], NAVY]]);
+      if (ok) { g.textAlign = 'center'; g.fillStyle = '#1e7d3a'; g.font = '800 48px Arial'; g.fillText(`пиши «${w.ch}»`, 690, 480); }
+    }
+    B.t.needsUpdate = true;
+  };
+
+  const flyLetter = (ch, from, to) => {
+    fly.material.map = canvasTex(128, 128, g => { g.fillStyle = OR; g.strokeStyle = '#fff'; g.lineWidth = 9; g.beginPath(); g.arc(64, 64, 56, 0, 7); g.fill(); g.stroke(); g.fillStyle = '#fff'; g.font = '800 80px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(ch, 64, 66); });
+    fly.material.needsUpdate = true; flying = {t:0, from, to};
+  };
+
+  const pics = (k, on) => { if (k === 'a') { popA = 0; gory.forEach(m => m.visible = on); } else { popB = 0; les.visible = on; } };
+  const demo = (k, then) => {
+    const id = demoId, d = D[k], live = () => id === demoId;
+    mode = 'demo'; d.st = 'q'; drawSide(k); pics(k, false); say(d.ask); ping(520, .3, 'triangle', 780);
+    after(1.7, () => {
+      if (!live()) return; d.st = 'pr'; drawSide(k); pics(k, true); say(d.help); ping(660, .25);
+      after(2.4, () => {
+        if (!live()) return;
+        const e = d.e, at = u => V(e.home.x + (u / 784 - .5) * e.w, e.home.y, .1);
+        flyLetter(d.ch, V(e.home.x, e.home.y + .11, .12), at(d.ok && d.win ? d.win : 392));
+        after(.8, () => { if (!live()) return; d.st = 'ok'; drawSide(k); pics(k, false); yes(); burst(V(e.home.x, e.home.y, .2), 26); say(d.done); hop = now; after(1.8, () => { if (live()) then(); }); });
+      });
+    });
+  };
+  const free = () => { mode = 'free'; say(''); act(solved.size === 4 ? 'Заново' : 'Следующее дело'); };
+  const stop = () => {
+    demoId++; flying = null; fly.visible = false; pics('a', false); pics('b', false);
+    for (const k of ['a', 'b']) if (D[k].st !== 'ok') { D[k].st = 'ok'; drawSide(k); }
+    say('');
+  };
+
+  const shuffle = a => a.map(x => [Math.random(), x]).sort((p, q) => p[0] - q[0]).map(p => p[1]);
+  const askWord = () => {
+    const w = W[cur];
+    panel('Какое слово поможет?', 'Нужно слово, где эта гласная под ударением.', shuffle([prov(w), ...w.bad]).map(t => [t, () => pickWord(t), 'sm']));
+  };
+  const pickWord = t => {
+    if (mode !== 'pick') return; const w = W[cur];
+    if (t !== prov(w)) { no(); shake = .5; $('#panel p').textContent = `В слове «${t}» эта гласная всё ещё без ударения. Ищи другое.`; return; }
+    mode = 'letter'; drawBoard(); ping(784, .3, 'triangle', 988); burst(V(bx + .17, by - .08, .2), 18);
+    panel('Какую букву пишем?', `Скажи вслух: «${prov(w)}». Какой звук под ударением?`, shuffle([w.ch, w.alt]).map(c => [c, () => pickLetter(c), 'big']));
+  };
+  const pickLetter = c => {
+    if (mode !== 'letter') return; const w = W[cur];
+    if (c !== w.ch) { no(); shake = .5; $('#panel p').textContent = `Нет. В слове «${prov(w)}» под ударением слышно [${w.ch}].`; return; }
+    panel(); const at = u => V(bx + (u / 1032 - .5) * .86, by + (.5 - 140 / 533) * .444, .1);
+    const from = V(bx + (690 / 1032 - .5) * .86, by + (.5 - 385 / 533) * .444, .12);
+    flyLetter(w.ch, from, at(winX)); solved.add(cur); act(''); $('#bar').style.display = 'none';
+    after(.8, () => {
+      mode = 'done'; drawBoard(); yes(); burst(V(bx, by + .1, .25), 40); hop = now; $('#bar').style.display = 'flex';
+      if (solved.size === 4) { after(.6, () => { burst(V(-.22, -.1, .3)); burst(V(.22, .1, .3)); yes(); }); act('Заново'); } else act('Следующее дело');
+    });
+  };
+  const open = id => {
+    stop(); panel(); cur = id; popBd = 0;
+    if (solved.has(id)) { mode = 'done'; drawBoard(); act(solved.size === 4 ? 'Заново' : 'Следующее дело'); ping(700, .3); return; }
+    mode = 'pick'; drawBoard(); askWord(); ping(520, .4, 'triangle', 1040);
+  };
+
+  new FontFace('UB', 'url(../lib/Unbounded.ttf)', {weight:'200 900'}).load().then(f => { document.fonts.add(f); drawSide('a'); drawSide('b'); if (cur) drawBoard(); }).catch(() => {});
+  const ready = Promise.all([...TILES.map(id => tex(`img/${W[id].pic}?v=1`).then(t => IM[id] = t)), tex('img/u_les.jpg?v=1').then(t => IM.les = t)]);
+  ready.then(() => {
+    const im = IM.les.image, s = Math.max(768 / im.width, 308 / im.height), g = lesC.g;
+    g.beginPath(); g.roundRect(0, 0, 768, 308, 40); g.clip(); g.drawImage(im, 384 - im.width * s / 2, 154 - im.height * s / 2, im.width * s, im.height * s); lesC.t.needsUpdate = true;
+  });
+
+  return {
+    act:'Начать дело',
+    born(){
+      for (const k of ['a', 'b']) { drawSide(k); D[k].e.pic.material.map = D[k].cv.t; }
+      lift('kot', .016, .2); lift('p_a', .03, .3); lift('w_a', .045, .35); lift('p_b', .03, .45); lift('w_b', .045, .5);
+      TILES.forEach((id, i) => lift('t_' + id, .035, .6 + i * .12));
+      ready.then(() => after(1.4, () => { if (mode === 'start') demo('a', () => demo('b', free)); }));
+    },
+    tick(dt){
+      const bd = isBoard();
+      board.visible = bd; popBd = Math.min(1, popBd + dt * 3); shake = Math.max(0, shake - dt);
+      if (bd) { const s = .7 + .3 * ease(popBd); board.scale.set(s, s, 1); board.position.set(bx + Math.sin(shake * 45) * .012 * (shake > 0), by, .06); }
+      for (const e of [p_a, w_a, p_b, w_b]) if (bd) { e.g.visible = false; e.sh.material.opacity = 0; }
+      w_a.sh.material.opacity = w_b.sh.material.opacity = 0;
+      popA = Math.min(1, popA + dt * 2.2); popB = Math.min(1, popB + dt * 2.2);
+      p_a.pic.visible = !gory[0].visible;
+      gory.forEach((m, i) => { const k = ease(popA); m.position.set(p_a.g.position.x + [-.12, 0, .12][i] * k, p_a.g.position.y + Math.sin(now * 3 + i * 2) * .004, .05); m.scale.setScalar(.4 + .6 * k); });
+      if (les.visible) { les.position.set(p_b.g.position.x, p_b.g.position.y, .05); les.scale.setScalar(.5 + .5 * ease(popB)); }
+      if (flying) {
+        flying.t += dt / .75; const t = clamp(flying.t), arc = Math.sin(t * Math.PI);
+        fly.visible = t < 1; fly.position.copy(flying.from).lerp(flying.to, ease(t)); fly.position.y += arc * .06; fly.position.z += arc * .14; fly.scale.setScalar(1 + arc * .6);
+        if (t >= 1) flying = null;
+      }
+      TILES.forEach(id => {
+        const e = E['t_' + id], on = bd && id === cur;
+        e.off.set(0, 0, on ? .05 : Math.sin(now * 2 + TILES.indexOf(id)) * .004); e.sGo = on ? 1.1 : 1;
+      });
+      const j = hop ? now - hop : 9;
+      kot.off.set(0, j < 1.2 ? Math.abs(Math.sin(j * 8)) * .022 * (1.2 - j) : 0, 0); kot.pic.rotation.z = Math.sin(now * 1.6) * .06;
+      if (note) top_(note);
+      else if (mode === 'free') top_(solved.size === 4 ? 'Все 4 дела раскрыты!<small>ты настоящий сыщик букв</small>' : `Нажми на картинку внизу<small>раскрыто дел: ${solved.size} из 4</small>`);
+      else if (mode === 'pick') top_(`${W[cur].a}?${W[cur].b}<small>найди проверочное слово</small>`);
+      else if (mode === 'letter') top_(`Улика: ${prov(W[cur])}<small>какую букву пишем?</small>`);
+      else if (mode === 'done') top_(solved.size === 4 ? 'Все 4 дела раскрыты!<small>ты настоящий сыщик букв</small>' : `${W[cur].a}${W[cur].ch}${W[cur].b} – ${prov(W[cur])}<small>пиши «${W[cur].ch}»</small>`);
+      else top_('');
+    },
+    tap(hit){
+      if (mode === 'start') return;
+      const t = hit.find(i => i && i.startsWith('t_'));
+      if (t) return open(t.slice(2));
+      if (hit.includes('board')) { if (mode === 'done') free(); return; }
+      if (hit.includes('p_a') || hit.includes('w_a')) { stop(); panel(); return demo('a', free); }
+      if (hit.includes('p_b') || hit.includes('w_b')) { stop(); panel(); return demo('b', free); }
+      if (hit.includes('kot')) { hop = now; ping(900, .2, 'sine', 1400); say('Гласная без ударения?<small>ищи слово, где она под ударением</small>', 3); }
+    },
+    extra:() => [board],
+    button(){
+      if (mode === 'start') return;
+      if (solved.size === 4) { solved.clear(); return open('lisa'); }
+      open(TILES.find(id => !solved.has(id) && id !== cur) || TILES.find(id => !solved.has(id)));
+    },
+    state:() => ({mode, cur, solved:[...solved], good:cur && prov(W[cur]), letter:cur && W[cur].ch}),
+  };
+};
+
+/* ---------- поезд am · is · are: посади всех по вагонам ---------- */
+CARDS.poezd = () => {
+  const {loco, vis, vare} = E;
+  const printed = [E.he, E.she, E.it, E.we, E.you, E.they];
+  const COL = {am:'#1571b8', is:'#d9600a', are:'#1e7d3a'}, NAVY = '#0a1038';
+  const ROW = {am:{y:28.2, tr:'эм', e:loco, who:'I'}, is:{y:54, tr:'из', e:vis, who:'he, she, it'}, are:{y:79.8, tr:'а', e:vare, who:'we, you, they'}};
+  const P = {
+    I:{w:'am', x:70.2, rd:'ай', ru:'я', s:'I am a train driver.', tr:'ай эм э трэйн драйвэ', hint:'I – это я. Про себя – всегда am.'},
+    he:{w:'is', x:53.7, rd:'хи', ru:'он', s:'He is a boy.', tr:'хи из э бой', hint:'he – он, он один: is.'},
+    she:{w:'is', x:68.7, rd:'ши', ru:'она', s:'She is a girl.', tr:'ши из э гёл', hint:'she – она, она одна: is.'},
+    it:{w:'is', x:83.7, rd:'ит', ru:'зверь, вещь', s:'It is a dog.', tr:'ит из э дог', hint:'it – пёс, он один: is.'},
+    we:{w:'are', x:53.7, rd:'уи', ru:'мы', s:'We are friends.', tr:'уи а фрэндз', hint:'we – мы, нас много: are.'},
+    you:{w:'are', x:68.7, rd:'ю', ru:'ты, вы', s:'You are happy.', tr:'ю а хэпи', hint:'you – всегда are, даже если «ты» один.'},
+    they:{w:'are', x:83.7, rd:'зэй', ru:'они', s:'They are dragons.', tr:'зэй а дрэгэнз', hint:'they – они, их много: are.'},
+  };
+  const ORDER = ['we', 'he', 'I', 'they', 'she', 'you', 'it'];       /* на перроне вперемешку */
+  const NAMES = Object.keys(P);
+  const PW = .12, PH = .135, PZ = .04;
+  const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return {c, g:c.getContext('2d'), t}; };
+  const flat = (w, h, map, order, x, y, z = .006) => { const m = plane(w, h, map, order); m.position.set(X(x), Y(y), z); m.visible = false; world.add(m); return m; };
+
+  /* вагоны – три доски поверх строк карточки, перрон – поверх нижних плашек */
+  const last = {am:null, is:null, are:null};
+  for (const [k, r] of Object.entries(ROW)) { r.cv = mk(1042, 300); r.board = flat(.868, .25, r.cv.t, 6, 50, 3 + r.y + 12.5); }
+  const perron = mk(1042, 175);
+  { const g = perron.g; g.fillStyle = '#7a4d24'; g.beginPath(); g.roundRect(0, 0, 1042, 175, 28); g.fill(); g.strokeStyle = '#a3713f'; g.lineWidth = 6; for (let y = 36; y < 175; y += 36) { g.beginPath(); g.moveTo(0, y); g.lineTo(1042, y); g.stroke(); } perron.t.needsUpdate = true; }
+  const floor = flat(.868, .146, perron.t, 6, 50, 116.3);
+
+  /* пассажиры: картинка и слово */
+  const U = {};
+  const seatV = id => V(X(P[id].x), Y(ROW[P[id].w].y + 12), PZ);
+  const homeV = id => V(X(12.8 + ORDER.indexOf(id) * 12.4), Y(116.3), PZ);
+  const startV = id => id === 'I' ? V(X(70.2), Y(41), PZ) : V(E[id].home.x, E[id].home.y, PZ);
+  const face = (id, col, img) => canvasTex(240, 270, g => {
+    g.fillStyle = '#fff'; g.strokeStyle = col; g.lineWidth = 12; g.beginPath(); g.roundRect(6, 6, 228, 258, 34); g.fill(); g.stroke();
+    if (img) { const s = Math.min(224 / img.width, 172 / img.height); g.drawImage(img, 120 - img.width * s / 2, 188 - img.height * s, img.width * s, img.height * s); }
+    g.fillStyle = col; g.font = '800 70px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(id, 120, 225);
+  });
+  let kit = null;
+  const img = id => id === 'I' ? kit : T[id].image;
+  for (const id of NAMES) { const m = plane(PW, PH, null, 20); m.visible = false; m.userData.id = 'p_' + id; world.add(m); U[id] = {id, m, at:startV(id), seated:false, hop:null}; }
+  const dress = id => { U[id].m.material.map = face(id, U[id].seated ? COL[P[id].w] : NAVY, img(id)); U[id].m.material.needsUpdate = true; };
+  const ready = tex('img/p_start.png?v=1').then(t => { kit = t.image; NAMES.forEach(dress); });
+
+  const drawBoard = k => {
+    const r = ROW[k], g = r.cv.g; g.clearRect(0, 0, 1042, 300);
+    g.fillStyle = '#fff'; g.strokeStyle = COL[k]; g.lineWidth = 10; g.beginPath(); g.roundRect(5, 5, 1032, 290, 36); g.fill(); g.stroke();
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = COL[k]; g.font = '800 104px Arial'; g.fillText(k, 397, 86); g.font = '800 46px Arial'; g.fillText(`[${r.tr}]`, 397, 164);
+    for (const id of NAMES) if (P[id].w === k && !U[id].seated) {
+      const sx = (P[id].x - 6.6) * 12; g.strokeStyle = COL[k]; g.lineWidth = 6; g.setLineDash([16, 12]); g.beginPath(); g.roundRect(sx - 68, 28, 136, 160, 24); g.stroke(); g.setLineDash([]);
+      g.fillStyle = COL[k]; g.font = '800 80px Arial'; g.fillText('?', sx, 110);
+    }
+    const q = last[k] && P[last[k]];
+    if (q) { let size = 50; g.font = `800 ${size}px Arial`; const t = `${q.s}  [${q.tr}]`; while (g.measureText(t).width > 970 && size > 30) g.font = `800 ${size -= 2}px Arial`; g.fillStyle = NAVY; g.fillText(t, 521, 248); }
+    else { g.fillStyle = '#8a8494'; g.font = '700 44px Arial'; g.fillText('Кто поедет в этом вагоне?', 521, 248); }
+    r.cv.t.needsUpdate = true;
+  };
+  const boards = () => Object.keys(ROW).forEach(drawBoard);
+
+  let mode = 'start', grab = null, note = '', noteId = 0, demoId = 0, go_ = 0, puff = 0, quiz = null, rowHop = null, rowAt = 0;
+  const say = (html, sec = 0) => { note = html; const n = ++noteId; if (sec) after(sec, () => { if (n === noteId) note = ''; }); };
+  const act = t => { $('#act').textContent = t; };
+  const count = () => NAMES.filter(id => U[id].seated).length;
+  const move = (id, to, then, dur = .6, high = .1) => { const u = U[id]; u.hop = {from:u.at.clone(), to, t:0, dur, high, then}; ping(380, dur * .5, 'sine', 760); };
+  const hopRow = k => { rowHop = k; rowAt = now; };
+  const smoke = glow('rgba(255,255,255,.95)'), puffs = [];
+
+  const seat = id => {
+    const u = U[id], k = P[id].w; u.seated = true; dress(id); last[k] = id; drawBoard(k); hopRow(k);
+    burst(V(u.at.x, u.at.y, .2), 22); ping({am:523, is:659, are:784}[k], .3, 'triangle');
+    say(`${P[id].s}<small>[${P[id].tr}]</small>`, 3);
+    if (count() === NAMES.length) after(.9, () => {
+      mode = 'ride'; go_ = now; yes(); burst(V(-.2, .1, .3)); burst(V(.2, -.15, .3)); ping(620, .9, 'square', 660);
+      say('Все сели – поехали!<small>I am · he, she, it is · we, you, they are</small>', 4);
+      after(2.8, () => { if (mode === 'ride') mode = 'done'; });
+    });
+  };
+
+  const reset = () => {
+    demoId++; panel(); quiz = null; grab = null; mode = 'seat'; go_ = 0; say('');
+    for (const id of NAMES) { const u = U[id]; u.seated = false; last[P[id].w] = null; dress(id); move(id, homeV(id), null, .5, .08); }
+    boards(); act('Проверь себя');
+  };
+
+  const demo = () => {
+    const id = demoId, live = () => id === demoId && mode === 'demo';
+    say('he – это он, он один<small>смотри, в какой вагон сядет</small>');
+    after(.8, () => { if (!live()) return; move('he', seatV('he'), () => {
+      if (!live()) return; last.is = 'he'; U.he.seated = true; dress('he'); drawBoard('is'); hopRow('is'); yes(); say('He is a boy.<small>[хи из э бой] – он мальчик</small>');
+      after(2.4, () => { if (!live()) return; U.he.seated = false; last.is = null; dress('he'); drawBoard('is'); move('he', homeV('he'), () => { if (live()) { mode = 'seat'; say(''); } }); });
+    }, .8, .14); });
+  };
+
+  const SENT = [['I … tired.', 'am', 'Я устал.'], ['He … sad.', 'is', 'Он грустный.'], ['She … angry.', 'is', 'Она сердитая.'], ['It … a dog.', 'is', 'Это пёс.'],
+                ['We … friends.', 'are', 'Мы друзья.'], ['You … happy.', 'are', 'Ты весёлый.'], ['They … scared.', 'are', 'Они испуганы.']];
+  const askQ = () => {
+    const [s, , ru] = quiz.list[quiz.n];
+    panel(s, `${ru} Какое слово пропущено?`, [...['am', 'is', 'are'].map(w => [w, () => answer(w), 'sm']), ['✕', () => { quiz = null; mode = 'seat'; panel(); act('Проверь себя'); }, 'sm']]);
+  };
+  const answer = w => {
+    if (!quiz || quiz.wait) return; const [s, right] = quiz.list[quiz.n], who = s.split(' ')[0];
+    if (w !== right) { no(); quiz.miss++; $('#panel p').textContent = P[who === 'I' ? 'I' : who.toLowerCase()].hint; return; }
+    quiz.wait = true; if (!quiz.missNow) quiz.ok++; yes(); hopRow(right); const r = ROW[right]; burst(V(r.e.g.position.x, r.e.g.position.y, .2), 30);
+    $('#panel h2').textContent = s.replace('…', right);
+    after(1.3, () => {
+      if (!quiz) return; quiz.n++; quiz.wait = false;
+      if (quiz.n < quiz.list.length) return askQ();
+      const miss = quiz.miss; quiz = null; mode = 'done'; panel(); act('Ещё раз');
+      say(`Готово: 7 предложений!<small>${miss ? 'ошибок: ' + miss + ' – сыграй ещё' : 'без единой ошибки'}</small>`); burst(V(0, .1, .3), 60);
+    });
+  };
+  const startQuiz = () => {
+    demoId++; if (mode === 'demo' || mode === 'start') reset();
+    say(''); mode = 'quiz'; quiz = {list:SENT.map(x => [Math.random(), x]).sort((a, b) => a[0] - b[0]).map(x => x[1]), n:0, ok:0, miss:0, wait:false}; askQ();
+  };
+
+  const zoneAt = p => { const y = (.75 - p.y) * 100; return y < 31 ? null : y < 56.6 ? 'am' : y < 82.4 ? 'is' : y < 108.6 ? 'are' : null; };
+  const ctl = document.createElement('div'); ctl.id = 'ctl'; $('#ui').appendChild(ctl);
+  const again = document.createElement('button'); again.textContent = 'Все на перрон'; again.onclick = () => { if (born !== null) reset(); }; ctl.appendChild(again);
+
+  return {
+    act:'Проверь себя',
+    born(){
+      lift('loco', .045, .15); lift('vis', .045, .3); lift('vare', .045, .45);
+      ready.then(() => {
+        boards(); floor.visible = true; Object.values(ROW).forEach(r => r.board.visible = true);
+        NAMES.forEach((id, i) => { U[id].m.visible = true; after(.25 + i * .12, () => move(id, homeV(id), null, .7, .12)); });
+        after(1.9, () => { if (mode === 'start') { mode = 'demo'; demo(); } });
+      });
+    },
+    tick(dt){
+      for (const e of printed) { e.g.visible = false; e.sh.material.opacity = 0; }
+      /* поезд: прокатиться вперёд-назад с дымком */
+      const t = go_ ? now - go_ : 9, run = t < 2.6 ? Math.sin(t / 2.6 * Math.PI) * .085 : 0;
+      Object.entries(ROW).forEach(([k, r]) => {
+        const j = rowHop === k ? now - rowAt : 9;
+        r.e.off.set(run + (t < 2.6 ? Math.sin(now * 26) * .003 : 0), j < .7 ? Math.abs(Math.sin(j * 10)) * .025 * (1 - j / .7) : 0, 0);
+      });
+      puff -= dt;
+      if (born !== null && puff < 0) { puff = t < 2.6 ? .12 : .7; const m = plane(.05, .05, smoke, 14); m.position.set(loco.g.position.x - loco.w * .32, loco.g.position.y + loco.h * .46, .08); world.add(m); puffs.push({m, t:0}); }
+      for (let i = puffs.length - 1; i >= 0; i--) { const q = puffs[i]; q.t += dt; q.m.position.y += dt * .06; q.m.position.x += dt * .025; q.m.scale.setScalar(.6 + q.t); q.m.material.opacity = clamp(1 - q.t / 1.4); if (q.t > 1.4) { world.remove(q.m); q.m.material.dispose(); q.m.geometry.dispose(); puffs.splice(i, 1); } }
+      for (const u of Object.values(U)) {
+        const h = u.hop;
+        if (h) {
+          h.t = Math.min(1, h.t + dt / h.dur); const arc = Math.sin(h.t * Math.PI);
+          u.at.copy(h.from).lerp(h.to, ease(h.t)); u.m.position.copy(u.at); u.m.position.y += arc * h.high; u.m.position.z += arc * .09; u.m.scale.setScalar(1 + arc * .2); u.m.renderOrder = 30;
+          if (h.t === 1) { u.hop = null; h.then && h.then(); }
+        } else {
+          const held = grab && grab.id === u.id;
+          u.m.position.copy(u.at); u.m.scale.setScalar(held ? 1.25 : 1); u.m.renderOrder = held ? 35 : 20; u.m.rotation.z = held ? Math.sin(now * 9) * .08 : 0;
+          if (!held && !u.seated && mode === 'seat') u.m.position.y += Math.sin(now * 3 + ORDER.indexOf(u.id)) * .004;
+          if (u.seated) u.m.position.x += run;
+        }
+      }
+      if (note) top_(note);
+      else if (mode === 'seat') top_(`Посади всех по вагонам!<small>перетащи пальцем · на местах: ${count()} из 7</small>`);
+      else if (mode === 'quiz') top_(`Предложение ${quiz.n + 1} из 7`);
+      else if (mode === 'done') top_('I am · he is · we are<small>нажми «Все на перрон», чтобы сыграть ещё</small>');
+      else top_('');
+    },
+    z:() => PZ,
+    down(p){
+      if (mode !== 'seat' && mode !== 'demo') return false;
+      const hit = NAMES.map(id => [id, Math.hypot(p.x - U[id].at.x, p.y - U[id].at.y)]).filter(([id, d]) => !U[id].seated && !U[id].hop && d < .08).sort((a, b) => a[1] - b[1])[0];
+      if (!hit || (mode === 'demo' && hit[0] === 'he')) return false;
+      if (mode === 'demo') { demoId++; mode = 'seat'; if (U.he.seated) { U.he.seated = false; last.is = null; dress('he'); drawBoard('is'); move('he', homeV('he'), null, .5); } }
+      const u = U[hit[0]]; grab = {id:hit[0], dx:u.at.x - p.x, dy:u.at.y - p.y, moved:0, x:p.x, y:p.y}; say(''); ping(900, .12, 'sine', 1300); return true;
+    },
+    move(p){
+      if (!grab) return; grab.moved = Math.max(grab.moved, Math.hypot(p.x - grab.x, p.y - grab.y));
+      U[grab.id].at.set(Math.max(-.44, Math.min(.44, p.x + grab.dx)), Math.max(Y(122), Math.min(Y(34), p.y + grab.dy)), PZ);
+      const k = zoneAt(U[grab.id].at); if (k !== grab.over) { grab.over = k; if (k) { hopRow(k); ping(1100, .05, 'sine', 1200); } }
+    },
+    up(){
+      if (!grab) return; const g = grab; grab = null; const u = U[g.id], q = P[g.id];
+      if (g.moved < .025) { move(g.id, homeV(g.id), null, .35, .05); say(`${g.id} [${q.rd}] – ${q.ru}<small>перетащи в нужный вагон</small>`, 2.5); return; }
+      const k = zoneAt(u.at);
+      if (k === q.w) return move(g.id, seatV(g.id), () => seat(g.id), .3, .03);
+      if (k) { no(); say(`Не этот вагон!<small>${q.hint}</small>`, 3.5); }
+      move(g.id, homeV(g.id), null, .45, .08);
+    },
+    tap(hit){
+      if (mode === 'quiz') return;
+      const p = hit.find(i => i && i.startsWith('p_'));
+      if (p) { const id = p.slice(2), q = P[id]; if (U[id].seated) { say(`${q.s}<small>[${q.tr}]</small>`, 3); hopRow(q.w); ping(700, .25); } return; }
+      const k = Object.keys(ROW).find(k => hit.includes(ROW[k].e.id));
+      if (k) { hopRow(k); say(`${k} [${ROW[k].tr}]<small>в этом вагоне: ${ROW[k].who}</small>`, 3); if (k === 'am') { go_ = now; ping(620, .9, 'square', 660); } else ping(500, .3); }
+    },
+    extra:() => Object.values(U).map(u => u.m),
+    button(){ if (born !== null) startQuiz(); },
+    state:() => {
+      view.scene.updateMatrixWorld(true);
+      const r = view.renderer.domElement.getBoundingClientRect();
+      const scr = v => { const w = v.clone().applyMatrix4(world.matrixWorld).project(view.camera); return {x:r.left + (w.x + 1) / 2 * r.width, y:r.top + (1 - w.y) / 2 * r.height}; };
+      return {mode, seated:NAMES.filter(id => U[id].seated), quiz:quiz && {n:quiz.n, right:quiz.list[quiz.n][1], wait:quiz.wait},
+        pts:Object.fromEntries(NAMES.map(id => [id, scr(U[id].at)])), rows:Object.fromEntries(Object.entries(ROW).map(([k, v]) => [k, scr(V(0, Y(v.y + 14), PZ))]))};
+    },
+  };
+};
+
+/* ---------- какая погода: погода идёт по всей карточке ---------- */
+CARDS.pogoda = () => {
+  const {sun, kot} = E;
+  const NAVY = '#0a1038';
+  const W = {
+    sunny:{en:"It's sunny!", word:'sunny!', tr:'итс сани', ru:'солнечно', col:'#d9600a', tint:'rgba(255,220,90,0)', cat:null},
+    hot:{en:"It's hot!", word:'hot!', tr:'итс хот', ru:'жарко', col:'#d9600a', tint:'rgba(255,140,0,.30)', cat:'w_hot'},
+    rain:{en:"It's raining!", word:'raining!', tr:'итс рэйнинг', ru:'идёт дождь', col:'#1571b8', tint:'rgba(30,48,90,.48)', cat:'w_rain'},
+    wind:{en:"It's windy!", word:'windy!', tr:'итс уинди', ru:'ветрено', col:'#1e7d3a', tint:'rgba(120,190,170,.20)', cat:'w_wind'},
+    cold:{en:"It's cold!", word:'cold!', tr:'итс коулд', ru:'холодно', col:'#5a3fb0', tint:'rgba(120,160,255,.40)', cat:'w_cold'},
+  };
+  const TILES = ['hot', 'rain', 'wind', 'cold'];
+  const IM = {};
+  const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return {c, g:c.getContext('2d'), t}; };
+  const spr = (w, h, map, order, z = .05) => { const m = plane(w, h, map, order); m.visible = false; m.position.z = z; world.add(m); return m; };
+
+  /* окно: цвет неба по погоде и ответ в облачке (поверх напечатанного) */
+  const tintC = mk(434, 185), tint = spr(.868, .37, tintC.t, 6, .006);
+  tint.position.x = X(6.6 + 43.4); tint.position.y = Y(30.6 + 18.5);
+  const ans = mk(900, 292), bubble = spr(.45, .146, ans.t, 12, .03);
+  bubble.position.x = X(20 + 22.5); bubble.position.y = Y(50.8 + 7.3);
+  const drawTint = col => { const g = tintC.g; g.clearRect(0, 0, 434, 185); g.fillStyle = col; g.beginPath(); g.roundRect(0, 0, 434, 185, 15); g.fill(); g.globalCompositeOperation = 'destination-out'; g.fillStyle = '#000'; g.beginPath(); g.roundRect(10, 8, 280, 82, 15); g.fill(); g.globalCompositeOperation = 'source-over'; tintC.t.needsUpdate = true; };
+  const drawAns = (key, hide) => {
+    const g = ans.g, w = W[key]; g.clearRect(0, 0, 900, 292);
+    g.fillStyle = '#fff6d8'; g.strokeStyle = hide ? '#7b2d8e' : w.col; g.lineWidth = 11; g.beginPath(); g.roundRect(6, 6, 888, 280, 56); g.fill(); g.stroke();
+    g.textBaseline = 'middle'; g.textAlign = 'left'; g.font = '800 108px UB, Arial';
+    const a = "It's ", b = hide ? '…?' : w.word, size = Math.min(1, 830 / g.measureText(a + b).width);
+    g.font = `800 ${108 * size}px UB, Arial`;
+    let x = 450 - g.measureText(a + b).width / 2;
+    g.fillStyle = w.col; if (hide) g.fillStyle = '#7b2d8e'; g.fillText(a, x, 108); x += g.measureText(a).width; g.fillStyle = NAVY; g.fillText(b, x, 108);
+    g.textAlign = 'center'; g.font = '800 60px Arial'; g.fillText(hide ? 'посмотри, что за окном' : `[${w.tr}] – ${w.ru}`, 450, 214);
+    ans.t.needsUpdate = true;
+  };
+
+  /* дождь, снег, листья, ветер – летят по всей карточке */
+  const AREA = {x0:X(7), x1:X(93), y0:Y(121), y1:Y(31)};
+  const dropTex = canvasTex(16, 96, g => { const r = g.createLinearGradient(0, 0, 0, 96); r.addColorStop(0, 'rgba(190,225,255,0)'); r.addColorStop(1, 'rgba(200,232,255,.95)'); g.fillStyle = r; g.beginPath(); g.roundRect(4, 0, 8, 96, 4); g.fill(); });
+  const windTex = canvasTex(256, 64, g => { const r = g.createLinearGradient(0, 0, 256, 0); r.addColorStop(0, 'rgba(255,255,255,0)'); r.addColorStop(.6, 'rgba(255,255,255,.9)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.strokeStyle = r; g.lineWidth = 7; g.lineCap = 'round'; g.beginPath(); g.moveTo(4, 40); g.bezierCurveTo(90, 10, 150, 60, 250, 22); g.stroke(); });
+  const P = {rain:[], cold:[], wind:[]};
+  const add = (kind, n, w, h, map, order) => { for (let i = 0; i < n; i++) { const m = spr(w, h, map, order, rnd(.05, .14)); m.position.x = rnd(AREA.x0, AREA.x1); m.position.y = rnd(AREA.y0, AREA.y1); m.userData.k = rnd(.7, 1.3); m.userData.a = rnd(0, 7); P[kind].push(m); } };
+  add('rain', 90, .006, .045, dropTex, 36);
+  const move = {
+    rain:(m, dt) => { m.position.y -= dt * 1.05 * m.userData.k; m.position.x -= dt * .14; m.rotation.z = -.13; },
+    cold:(m, dt) => { m.position.y -= dt * .17 * m.userData.k; m.position.x += Math.sin(now * 1.7 + m.userData.a) * dt * .06; m.rotation.z += dt * m.userData.k; },
+    wind:(m, dt) => { m.position.x += dt * .62 * m.userData.k; m.position.y += Math.sin(now * 3 + m.userData.a) * dt * .14; if (m.userData.leaf) m.rotation.z -= dt * 4 * m.userData.k; },
+  };
+  const stepP = dt => {
+    for (const [kind, list] of Object.entries(P)) for (const m of list) {
+      m.visible = weather === kind && fade > .05; if (!m.visible) continue;
+      move[kind](m, dt); m.material.opacity = fade * (kind === 'rain' ? .8 : 1);
+      if (m.position.y < AREA.y0) { m.position.y = AREA.y1; m.position.x = rnd(AREA.x0, AREA.x1); }
+      if (m.position.x > AREA.x1) m.position.x = AREA.x0; if (m.position.x < AREA.x0) m.position.x = AREA.x1;
+    }
+  };
+  /* зной вокруг солнца */
+  const heat = spr(.26, .26, glow('rgba(255,190,40,.95)'), 8, .012);
+
+  let mode = 'start', weather = 'sunny', fade = 0, quiz = null, hop = 0, talk = '', talkId = 0;
+  const say = (html, sec = 0) => { talk = html; const n = ++talkId; if (sec) after(sec, () => { if (n === talkId) talk = ''; }); };
+  const act = t => { $('#act').textContent = t; };
+  const dress = key => {
+    const t = key && IM[key];
+    if (!t) { kot.pic.material.map = T.kot; kot.pic.scale.set(1, 1, 1); kot.pic.position.set(0, 0, 0); return; }
+    const asp = t.image.width / t.image.height, maxW = kot.w * 1.24; let h = kot.h, w = h * asp;
+    if (w > maxW) { w = maxW; h = w / asp; }
+    kot.pic.material.map = t; kot.pic.scale.set(w / kot.w, h / kot.h, 1); kot.pic.position.set(0, -(kot.h - h) / 2, 0);
+  };
+  const SOUND = {sunny:() => ping(660, .4, 'triangle', 990), hot:() => ping(440, .6, 'triangle', 880), rain:() => [0, 1, 2, 3, 4].forEach(i => setTimeout(() => ping(1400 + i * 90, .06, 'sine', 700), i * 70)), wind:() => ping(240, .9, 'sine', 620), cold:() => [0, 1, 2].forEach(i => setTimeout(() => ping(1568 - i * 200, .22, 'sine', 1568 - i * 200), i * 130))};
+  const setWeather = (key, hide = false) => {
+    weather = key; fade = 0; hop = now; dress(W[key].cat); drawTint(W[key].tint); drawAns(key, hide); SOUND[key]();
+  };
+
+  const ask = () => {
+    const q = quiz, key = q.list[q.n]; q.wait = false; setWeather(key, true);
+    panel("What's the weather like?", `Вопрос ${q.n + 1} из 4: какая погода за окном?`, TILES.map(id => [W[id].en, () => answer(id), 'sm']));
+    const row = $('#panel .row'); row.style.flexWrap = 'wrap'; row.querySelectorAll('button').forEach(b => b.style.flex = '0 0 46%');
+  };
+  const answer = id => {
+    if (!quiz || quiz.wait) return; const key = quiz.list[quiz.n];
+    if (id !== key) { no(); $('#panel p').textContent = `Нет: «${W[id].en}» – это «${W[id].ru}». Посмотри в окно ещё раз.`; return; }
+    quiz.wait = true; panel(); drawAns(key, false); yes(); burst(V(X(50), Y(56), .2), 30); hop = now; act(''); $('#bar').style.display = 'none';
+    after(1.8, () => {
+      quiz.n++;
+      if (quiz.n < 4) return ask();
+      quiz = null; mode = 'done'; $('#bar').style.display = 'flex'; act('Заново'); setWeather('sunny');
+      burst(V(-.22, -.1, .3)); burst(V(.22, .15, .3)); yes();
+    });
+  };
+  const startQuiz = () => { mode = 'quiz'; say(''); quiz = {list:TILES.map(x => [Math.random(), x]).sort((a, b) => a[0] - b[0]).map(x => x[1]), n:0, wait:false}; ask(); };
+
+  const ready = Promise.all(['w_hot', 'w_rain', 'w_wind', 'w_cold', 'w_snow', 'w_leaf1', 'w_leaf2'].map(n => tex(`img/${n}.png?v=1`).then(t => IM[n] = t)));
+  ready.then(() => {
+    add('cold', 34, .05, .052, IM.w_snow, 37);
+    const asp = t => t.image.width / t.image.height;
+    for (const t of [IM.w_leaf1, IM.w_leaf2]) { const from = P.wind.length; add('wind', 8, .05, .05 / asp(t), t, 37); P.wind.slice(from).forEach(m => m.userData.leaf = true); }
+    add('wind', 9, .22, .055, windTex, 35);
+  });
+  new FontFace('UB', 'url(../lib/Unbounded.ttf)', {weight:'200 900'}).load().then(f => { document.fonts.add(f); drawAns(weather, !!quiz && !quiz.wait); }).catch(() => {});
+
+  return {
+    act:'Проверь себя',
+    born(){
+      tint.visible = bubble.visible = true; drawTint(W.sunny.tint); drawAns('sunny', false);
+      lift('sun', .03, .2); lift('kot', .045, .35);
+      TILES.forEach((id, i) => lift(id, .035, .5 + i * .14));
+      ready.then(() => after(1.6, () => {
+        if (mode !== 'start') return; mode = 'demo'; say("What's the weather like?<small>какая погода?</small>"); ping(520, .3, 'triangle', 780);
+        after(1.6, () => { if (mode !== 'demo') return; setWeather('rain'); say("It's raining!<small>идёт дождь</small>"); });
+        after(5.4, () => { if (mode !== 'demo') return; mode = 'free'; setWeather('sunny'); say(''); });
+      }));
+    },
+    tick(dt){
+      fade = Math.min(1, fade + dt * 1.6);
+      stepP(dt);
+      tint.material.opacity = fade; tint.visible = weather !== 'sunny';
+      const sunny = weather === 'sunny' || weather === 'hot';
+      sun.g.visible = sunny; if (!sunny) sun.sh.material.opacity = 0;
+      sun.pic.rotation.z += dt * (weather === 'hot' ? .9 : .35);
+      sun.sGo = weather === 'hot' ? 1.5 + Math.sin(now * 5) * .07 : 1; sun.sh.material.opacity = 0;
+      heat.visible = weather === 'hot'; heat.position.set(sun.g.position.x, sun.g.position.y, .012); heat.material.opacity = fade * (.75 + .25 * Math.sin(now * 4)); heat.scale.setScalar(1 + .12 * Math.sin(now * 2.4));
+      const j = hop ? now - hop : 9, jump = j < 1.1 ? Math.abs(Math.sin(j * 8)) * .022 * (1.1 - j) : 0;
+      const shiver = weather === 'cold' ? Math.sin(now * 34) * .0035 : 0;
+      kot.off.set(shiver, jump, 0);
+      kot.g.rotation.z = weather === 'wind' ? -.1 + Math.sin(now * 5) * .045 : Math.sin(now * 1.6) * .03;
+      TILES.forEach((id, i) => {
+        const e = E[id], on = weather === id && mode !== 'quiz';
+        e.off.set(0, Math.sin(now * 2 + i) * .003, on ? .045 : 0); e.sGo = on ? 1.1 : 1;
+        e.g.rotation.z = weather === 'wind' ? Math.sin(now * 6 + i) * .045 : 0;
+      });
+      const w = W[weather];
+      if (mode === 'done') top_('Вся погода угадана!<small>отвечай про погоду: It’s …</small>');
+      else if (mode === 'quiz') top_(quiz && quiz.wait ? `${w.en}<small>${w.ru}</small>` : "What's the weather like?");
+      else if (talk) top_(talk);
+      else if (mode === 'free') top_(`${w.en}<small>${weather === 'sunny' ? 'нажми на погоду внизу' : w.ru}</small>`);
+      else top_('');
+    },
+    tap(hit){
+      if (mode === 'start' || mode === 'quiz') return;
+      const id = hit.find(i => TILES.includes(i));
+      if (mode === 'done') { mode = 'free'; act('Проверь себя'); }
+      if (mode === 'demo') mode = 'free';
+      say('');
+      if (id) return setWeather(id);
+      if (hit.includes('sun')) return setWeather('sunny');
+      if (hit.includes('kot')) { hop = now; SOUND[weather](); }
+    },
+    button(){
+      if (mode === 'start') return;
+      if (mode === 'done') { mode = 'free'; act('Проверь себя'); setWeather('sunny'); return; }
+      startQuiz();
+    },
+    state:() => ({mode, weather, quiz:quiz && {n:quiz.n, right:W[quiz.list[quiz.n]] && W[quiz.list[quiz.n]].en, wait:quiz.wait}, parts:Object.fromEntries(Object.entries(P).map(([k, l]) => [k, l.filter(m => m.visible).length]))}),
+  };
+};
+/* ---------- посвети на букву: ударение – как фонарик ---------- */
+CARDS.fonarik = () => {
+  const {kot} = E;
+  const RED = '#c62828', NAVY = '#0a1038', A = '\u0301';
+  const TILES = ['lisa', 'sova', 'reka', 'voda'];
+  /* слово с пропуском: до, буква, другая буква, после; проверочное слово, номер ударной буквы в нём */
+  const W = {
+    lisa:{a:'л', ch:'и', alt:'е', b:'са' + A, pr:'лисы', u:1, bad:['лиси\u0301чка', 'лисёнок'], pic:'u_lisa.png'},
+    sova:{a:'с', ch:'о', alt:'а', b:'ва' + A, pr:'совы', u:1, bad:['сови\u0301ный', 'совёнок'], pic:'u_sova.png'},
+    reka:{a:'р', ch:'е', alt:'и', b:'ка' + A, pr:'речка', u:1, bad:['речно\u0301й', 'реки\u0301'], pic:'u_reka.jpg'},
+    voda:{a:'в', ch:'о', alt:'а', b:'да' + A, pr:'воды', u:1, bad:['води\u0301чка', 'водяно\u0301й'], pic:'u_voda.png'},
+  };
+  const accent = w => w.pr.slice(0, w.u + 1) + A + w.pr.slice(w.u + 1);
+  const IM = {};
+  const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return {c, g:c.getContext('2d'), t}; };
+  const spr = (w, h, map, order, z = .05) => { const m = plane(w, h, map, order); m.visible = false; m.position.z = z; world.add(m); return m; };
+
+  /* где на карточке стоит буква под номером i в слове-слое (мм страницы) */
+  const CELLS = {q_a:[5.3, 6.6, 5.3, 6.6], o_a:[5.3, 6.6, 5.3, 5.3], q_b:[5.3, 6.6, 5.3, 5.3, 6.6, 5.3], o_b:[5.3, 6.6, 5.3]};
+  const at = (id, i) => { const m = data.mesta[id], c = CELLS[id]; return {x:m.x - m.w / 2 + .2 + c.slice(0, i).reduce((s, v) => s + v, 0) + c[i] / 2, y:m.y - m.h / 2 + 9.9}; };
+
+  /* темнота над синим полем карточки и пятно от фонарика (мм страницы) */
+  const PAN = {x:6.6, y:30.6, w:86.8, h:64.6};
+  const DK = mk(434, 323), dark = spr(PAN.w / 100, PAN.h / 100, DK.t, 20, .072);
+  dark.position.x = X(PAN.x + PAN.w / 2); dark.position.y = Y(PAN.y + PAN.h / 2);
+  const lamp = {x:80, y:42, tx:80, ty:42, a:0, ta:0};
+  const drawDark = () => {
+    const g = DK.g, q = 5; g.clearRect(0, 0, 434, 323);
+    g.save(); g.beginPath(); g.roundRect(0, 0, 434, 323, 16); g.clip();
+    g.fillStyle = `rgba(2,4,22,${lamp.a})`; g.fillRect(0, 0, 434, 323);
+    g.globalCompositeOperation = 'destination-out';
+    const hole = (x, y, r) => { const gr = g.createRadialGradient(x, y, r * .55, x, y, r); gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); };
+    const lx = (lamp.x - PAN.x) * q, ly = (lamp.y - PAN.y) * q;
+    hole(lx, ly, 56); const k = data.mesta.kot; hole((k.x - PAN.x) * q, (k.y - PAN.y) * q, 62);
+    g.globalCompositeOperation = 'source-over';
+    const glowR = g.createRadialGradient(lx, ly, 4, lx, ly, 52); glowR.addColorStop(0, `rgba(255,226,110,${.34 * lamp.a})`); glowR.addColorStop(1, 'rgba(255,226,110,0)'); g.fillStyle = glowR; g.beginPath(); g.arc(lx, ly, 52, 0, 7); g.fill();
+    g.restore(); DK.t.needsUpdate = true;
+  };
+  const shine = p => { lamp.tx = p.x; lamp.ty = p.y; };
+
+  /* буква, которая встаёт в окошко */
+  const letterTex = ch => canvasTex(132, 180, g => { g.fillStyle = '#ffe27a'; g.beginPath(); g.arc(66, 92, 64, 0, 7); g.fill(); g.fillStyle = RED; g.font = '800 128px UB, Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(ch, 66, 96); });
+  const put = {a:spr(.064, .087, null, 18, .06), b:spr(.064, .087, null, 18, .06)};
+  const fly = spr(.075, .075, null, 40, .12); let flying = null;
+  const flyLetter = (ch, from, to) => {
+    fly.material.map = canvasTex(128, 128, g => { g.fillStyle = '#d9600a'; g.strokeStyle = '#fff'; g.lineWidth = 9; g.beginPath(); g.arc(64, 64, 56, 0, 7); g.fill(); g.stroke(); g.fillStyle = '#fff'; g.font = '800 80px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(ch, 64, 66); });
+    fly.material.needsUpdate = true; flying = {t:0, from, to};
+  };
+  const P3 = (p, z) => V(X(p.x), Y(p.y), z);
+
+  /* доска с заданием */
+  const BW = .86, BH = .444, bx = X(50), by = Y(63);
+  const B = mk(1032, 533), board = spr(BW, BH, B.t, 30, .06); board.userData.id = 'board'; board.position.x = bx; board.position.y = by;
+
+  let mode = 'start', cur = null, note = '', noteId = 0, showId = 0, popBd = 0, hop = 0, shake = 0;
+  let beam = null, cells = [], found = false;          /* beam – где светит фонарик на доске (px) */
+  const solved = new Set();
+  const say = (html, sec = 0) => { note = html; const n = ++noteId; if (sec) after(sec, () => { if (n === noteId) note = ''; }); };
+  const act = t => { $('#act').textContent = t; };
+  const isBoard = () => ['pick', 'light', 'letter', 'done'].includes(mode);
+
+  /* слово по буквам в ячейках; вернуть середины ячеек */
+  const word = (g, cx, cy, size, list) => {
+    const cw = size * .82; let x = cx - cw * list.length / 2; const mid = [];
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    for (const [ch, t] of list) {
+      const m = x + cw / 2; mid.push(m);
+      if (t === 'lit') { g.fillStyle = '#ffe27a'; g.beginPath(); g.arc(m, cy, cw * .7, 0, 7); g.fill(); }
+      if (t === 'q') { g.fillStyle = '#000'; g.strokeStyle = '#ffb35c'; g.lineWidth = 7; g.setLineDash([16, 10]); g.beginPath(); g.roundRect(x + 6, cy - size * .56, cw - 12, size * 1.1, 18); g.fill(); g.stroke(); g.setLineDash([]); }
+      g.fillStyle = t === 'lit' ? NAVY : t === 'q' ? '#ffb35c' : '#fff'; g.font = `800 ${t === 'q' ? size * .7 : size}px UB, Arial`;
+      g.fillText(t === 'q' ? '?' : ch, m, cy + size * .04); x += cw;
+    }
+    return mid;
+  };
+  const split = s => [...s.matchAll(/.\u0301?/gu)].map(m => m[0]);
+  const gap = w => { const tail = split(w.b); return [[w.a, ''], ['?', 'q'], ...tail.map(c => [c, c.includes(A) ? 'lit' : ''])]; };
+  const drawBoard = () => {
+    const g = B.g, w = W[cur]; g.clearRect(0, 0, 1032, 533);
+    const bg = g.createLinearGradient(0, 0, 0, 533); bg.addColorStop(0, '#05081c'); bg.addColorStop(1, '#1b2456');
+    g.fillStyle = bg; g.strokeStyle = '#e9c46a'; g.lineWidth = 10; g.beginPath(); g.roundRect(6, 6, 1020, 521, 40); g.fill(); g.stroke();
+    g.fillStyle = '#fff'; g.beginPath(); g.roundRect(30, 30, 300, 300, 30); g.fill();
+    const im = IM[cur] && IM[cur].image;
+    if (im) { const s = Math.min(270 / im.width, 270 / im.height); g.drawImage(im, 180 - im.width * s / 2, 180 - im.height * s / 2, im.width * s, im.height * s); }
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    if (mode === 'light') {
+      g.fillStyle = '#ffe27a'; g.font = '800 46px Arial'; g.fillText('Веди пальцем: где ударение?', 516, 480);
+      cells = word(g, 680, 200, 130, split(w.pr).map(c => [c, '']));
+      /* всё в темноте, кроме пятна фонарика */
+      const c = document.createElement('canvas'); c.width = 660; c.height = 340; const d = c.getContext('2d');
+      d.fillStyle = 'rgba(2,4,22,.86)'; d.fillRect(0, 0, 660, 340);
+      if (beam) {
+        d.globalCompositeOperation = 'destination-out';
+        const gr = d.createRadialGradient(beam.x - 352, beam.y - 30, 40, beam.x - 352, beam.y - 30, 105); gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+        d.fillStyle = gr; d.fillRect(0, 0, 660, 340);
+      }
+      g.drawImage(c, 352, 30);
+      if (beam) { const gl = g.createRadialGradient(beam.x, beam.y, 6, beam.x, beam.y, 100); gl.addColorStop(0, 'rgba(255,226,110,.34)'); gl.addColorStop(1, 'rgba(255,226,110,0)'); g.fillStyle = gl; g.beginPath(); g.arc(beam.x, beam.y, 100, 0, 7); g.fill(); }
+      g.fillStyle = '#c3c9ee'; g.font = '800 40px Arial'; g.fillText('проверочное слово', 680, 390);
+    } else if (mode === 'pick') {
+      cells = word(g, 680, 190, 140, gap(w));
+      g.fillStyle = '#ffe27a'; g.font = '800 50px Arial'; g.fillText('Какое слово поможет?', 516, 400);
+      g.fillStyle = '#c3c9ee'; g.font = '700 40px Arial'; g.fillText('нужно, чтобы луч попал на эту гласную', 516, 468);
+    } else {
+      const ok = mode === 'done';
+      cells = word(g, 680, 180, 140, ok ? [[w.a, ''], [w.ch, 'lit'], ...split(w.b).map(c => [c, ''])] : gap(w));
+      g.fillStyle = '#c3c9ee'; g.font = '800 40px Arial'; g.fillText('проверочное слово:', 260, 420);
+      word(g, 720, 420, 100, split(w.pr).map((c, i) => [i === w.u ? c + A : c, i === w.u ? 'lit' : '']));
+      g.textAlign = 'center';
+      if (ok) { g.fillStyle = '#8ff0a0'; g.font = '800 50px Arial'; g.fillText(`пиши «${w.ch}»`, 680, 305); }
+    }
+    B.t.needsUpdate = true;
+  };
+
+  /* показ на карточке: фонарик переезжает с буквы на букву */
+  const EX = {
+    a:{ch:'о', q:'q_a', o:'o_a', lit:3, one:'гора\u0301', two:'го\u0301ры', t1:'гора\u0301<small>луч на «а» – букву «?» не слышно</small>', t2:'го\u0301ры<small>луч на «о» – слышно ясно</small>', done:'Пишем «о»: гора\u0301'},
+    b:{ch:'е', q:'q_b', o:'o_b', lit:4, one:'лесни\u0301к', two:'лес', t1:'лесни\u0301к<small>луч на «и» – букву «?» не слышно</small>', t2:'лес<small>луч на «е» – слышно ясно</small>', done:'Пишем «е»: лесни\u0301к'},
+  };
+  const demo = (k, then) => {
+    const id = ++showId, d = EX[k], live = () => id === showId;
+    mode = 'show'; put[k].visible = false; act(''); $('#bar').style.display = 'none';
+    lamp.ta = .84; shine(at(d.q, d.lit)); say(d.t1); ping(520, .3, 'triangle', 780);
+    after(2.6, () => {
+      if (!live()) return; shine(at(d.o, 1)); say(d.t2); ping(660, .3, 'triangle', 990);
+      after(2.6, () => {
+        if (!live()) return; shine(at(d.q, 1)); flyLetter(d.ch, P3(at(d.o, 1), .12), P3(at(d.q, 1), .08));
+        after(.8, () => {
+          if (!live()) return; put[k].material.map = letterTex(d.ch); put[k].material.needsUpdate = true; put[k].position.set(X(at(d.q, 1).x), Y(at(d.q, 1).y), .075); put[k].visible = true;
+          yes(); burst(P3(at(d.q, 1), .2), 24); say(d.done); hop = now;
+          after(1.9, () => { if (live()) then(); });
+        });
+      });
+    });
+  };
+  const free = () => { mode = 'free'; lamp.ta = 0; say(''); $('#bar').style.display = 'flex'; act(solved.size === 4 ? 'Заново' : 'Следующее слово'); };
+  const stop = () => { showId++; flying = null; fly.visible = false; put.a.visible = put.b.visible = false; lamp.ta = 0; say(''); };
+
+  const shuffle = a => a.map(x => [Math.random(), x]).sort((p, q) => p[0] - q[0]).map(p => p[1]);
+  const askWord = () => {
+    const w = W[cur];
+    panel('Какое слово поможет?', 'Нужно слово, где эта гласная под ударением.', shuffle([accent(w), ...w.bad]).map(t => [t, () => pickWord(t), 'sm']));
+  };
+  const pickWord = t => {
+    if (mode !== 'pick') return; const w = W[cur];
+    if (t !== accent(w)) { no(); shake = .5; $('#panel p').textContent = `В слове «${t}» эта гласная всё ещё в темноте – без ударения. Ищи другое.`; return; }
+    panel(); mode = 'light'; found = false; beam = null; drawBoard(); ping(784, .3, 'triangle', 988); act(''); $('#bar').style.display = 'none';
+  };
+  const light = p => {                                   /* палец на доске: p – точка карточки */
+    if (mode !== 'light' || found) return;
+    const x = (p.x - bx + BW / 2) / BW * 1032, y = (by + BH / 2 - p.y) / BH * 533;
+    beam = {x:Math.max(380, Math.min(980, x)), y:Math.max(110, Math.min(300, y))};
+    const i = cells.findIndex(c => Math.abs(c - x) < 48), onWord = y > 110 && y < 300;
+    const w = W[cur];
+    if (onWord && i === w.u) {
+      found = true; yes(); burst(V(bx - BW / 2 + cells[i] / 1032 * BW, by + BH / 2 - 200 / 533 * BH, .2), 26); say('');
+      drawBoard(); after(.5, () => { mode = 'letter'; drawBoard(); askLetter(); });
+    }
+    drawBoard();
+  };
+  const askLetter = () => {
+    const w = W[cur];
+    panel('Какую букву пишем?', `Скажи вслух: «${accent(w)}». Что слышно под ударением?`, shuffle([w.ch, w.alt]).map(c => [c, () => pickLetter(c), 'big']));
+  };
+  const pickLetter = c => {
+    if (mode !== 'letter') return; const w = W[cur];
+    if (c !== w.ch) { no(); shake = .5; $('#panel p').textContent = `Нет. В слове «${accent(w)}» под ударением слышно [${w.ch}].`; return; }
+    panel(); solved.add(cur); act(''); $('#bar').style.display = 'none';
+    flyLetter(w.ch, V(bx - BW / 2 + cells[1] / 1032 * BW, by - .08, .12), V(bx - BW / 2 + cells[1] / 1032 * BW, by + BH / 2 - 180 / 533 * BH, .1));
+    after(.8, () => {
+      mode = 'done'; drawBoard(); yes(); burst(V(bx, by + .1, .25), 40); hop = now; $('#bar').style.display = 'flex';
+      if (solved.size === 4) { after(.6, () => { burst(V(-.22, -.1, .3)); burst(V(.22, .1, .3)); yes(); }); act('Заново'); } else act('Следующее слово');
+    });
+  };
+  const open = id => {
+    stop(); panel(); cur = id; popBd = 0; found = false;
+    if (solved.has(id)) { mode = 'done'; drawBoard(); act(solved.size === 4 ? 'Заново' : 'Следующее слово'); ping(700, .3); return; }
+    mode = 'pick'; drawBoard(); askWord(); ping(520, .4, 'triangle', 1040);
+  };
+
+  new FontFace('UB', 'url(../lib/Unbounded.ttf)', {weight:'200 900'}).load().then(f => { document.fonts.add(f); if (cur) drawBoard(); }).catch(() => {});
+  Promise.all(TILES.map(id => tex(`img/${W[id].pic}?v=1`).then(t => IM[id] = t))).then(() => { if (cur) drawBoard(); });
+
+  return {
+    act:'Следующее слово',
+    born(){
+      lift('kot', .03, .2);
+      ['p_a', 'q_a', 'o_a', 'p_b', 'q_b', 'o_b'].forEach((id, i) => lift(id, .022, .3 + i * .1));
+      TILES.forEach((id, i) => lift('t_' + id, .035, .8 + i * .12));
+      after(1.8, () => { if (mode === 'start') demo('a', () => demo('b', free)); });
+    },
+    z:() => isBoard() ? .06 : .072,
+    down(p){
+      if (mode === 'light') { light(p); return true; }
+      if (mode !== 'torch') return false;
+      const mx = (p.x + .5) * 100, my = (.75 - p.y) * 100;
+      if (mx < PAN.x || mx > PAN.x + PAN.w || my < PAN.y || my > PAN.y + PAN.h) return false;
+      shine({x:mx, y:my}); return true;
+    },
+    move(p){ if (mode === 'light') light(p); else this.down(p); },
+    up(){ if (mode === 'light' && !found && beam) { const i = cells.findIndex(c => Math.abs(c - beam.x) < 48); if (i >= 0) { shake = .4; no(); say('Здесь ударения нет<small>скажи слово вслух и веди дальше</small>', 2.4); } } },
+    tick(dt){
+      const bd = isBoard();
+      board.visible = bd; popBd = Math.min(1, popBd + dt * 3); shake = Math.max(0, shake - dt);
+      if (bd) { const s = .7 + .3 * ease(popBd); board.scale.set(s, s, 1); board.position.set(bx + Math.sin(shake * 45) * .012 * (shake > 0), by, .06); }
+      for (const id of ['p_a', 'q_a', 'o_a', 'p_b', 'q_b', 'o_b']) if (bd) { E[id].g.visible = false; E[id].sh.material.opacity = 0; }
+      for (const id of ['q_a', 'o_a', 'q_b', 'o_b']) E[id].sh.material.opacity = 0;
+      const k = 1 - Math.exp(-dt * 5);
+      lamp.x += (lamp.tx - lamp.x) * k; lamp.y += (lamp.ty - lamp.y) * k; lamp.a += (lamp.ta - lamp.a) * k;
+      dark.visible = !bd && lamp.a > .02; if (dark.visible) drawDark();
+      if (bd) put.a.visible = put.b.visible = false;
+      if (flying) {
+        flying.t += dt / .75; const t = clamp(flying.t), arc = Math.sin(t * Math.PI);
+        fly.visible = t < 1; fly.position.copy(flying.from).lerp(flying.to, ease(t)); fly.position.y += arc * .06; fly.position.z += arc * .14; fly.scale.setScalar(1 + arc * .6);
+        if (t >= 1) flying = null;
+      }
+      TILES.forEach((id, i) => { const e = E['t_' + id], on = bd && id === cur; e.off.set(0, 0, on ? .05 : Math.sin(now * 2 + i) * .004); e.sGo = on ? 1.1 : 1; });
+      const j = hop ? now - hop : 9;
+      kot.off.set(0, j < 1.2 ? Math.abs(Math.sin(j * 8)) * .022 * (1.2 - j) : 0, 0); kot.pic.rotation.z = Math.sin(now * 1.6) * .06;
+      if (note) top_(note);
+      else if (mode === 'free') top_(solved.size === 4 ? 'Все 4 слова освещены!<small>ударение помогло каждому</small>' : `Нажми на картинку внизу<small>${solved.size ? `проверено слов: ${solved.size} из 4` : 'а котёнок включит фонарик'}</small>`);
+      else if (mode === 'torch') top_('Веди пальцем по карточке<small>это твой фонарик</small>');
+      else if (mode === 'pick') top_(`${W[cur].a}?${W[cur].b}<small>найди проверочное слово</small>`);
+      else if (mode === 'light') top_('Где ударение?<small>посвети на эту букву пальцем</small>');
+      else if (mode === 'letter') top_(`${accent(W[cur])}<small>какую букву пишем?</small>`);
+      else if (mode === 'done') top_(solved.size === 4 ? 'Все 4 слова освещены!<small>ударение помогло каждому</small>' : `${W[cur].a}${W[cur].ch}${W[cur].b} – ${accent(W[cur])}<small>пиши «${W[cur].ch}»</small>`);
+      else top_('');
+    },
+    tap(hit){
+      if (mode === 'start' || mode === 'light') return;
+      const t = hit.find(i => i && i.startsWith('t_'));
+      if (t) return open(t.slice(2));
+      if (mode === 'torch') return;
+      if (hit.includes('board')) { if (mode === 'done') { stop(); free(); } return; }
+      if (hit.some(i => ['p_a', 'q_a', 'o_a'].includes(i))) { stop(); panel(); return demo('a', free); }
+      if (hit.some(i => ['p_b', 'q_b', 'o_b'].includes(i))) { stop(); panel(); return demo('b', free); }
+      if (hit.includes('kot')) { stop(); panel(); mode = 'torch'; lamp.ta = .86; shine({x:50, y:62}); act('Выключить'); ping(900, .2, 'sine', 1400); }
+    },
+    extra:() => [board],
+    button(){
+      if (mode === 'start') return;
+      if (mode === 'torch') return free();
+      if (solved.size === 4) { solved.clear(); return open('lisa'); }
+      open(TILES.find(id => !solved.has(id) && id !== cur) || TILES.find(id => !solved.has(id)));
+    },
+    state(){
+      let pt = null;
+      if (mode === 'light' && view) {
+        view.scene.updateMatrixWorld(true);
+        const v = V(bx - BW / 2 + cells[W[cur].u] / 1032 * BW, by + BH / 2 - 200 / 533 * BH, .06).applyMatrix4(world.matrixWorld).project(view.camera);
+        const r = view.renderer.domElement.getBoundingClientRect(); pt = {x:r.left + (v.x + 1) / 2 * r.width, y:r.top + (1 - v.y) / 2 * r.height};
+      }
+      return {mode, cur, solved:[...solved], good:cur && W[cur] && accent(W[cur]), letter:cur && W[cur] && W[cur].ch, pt, dark:Math.round(lamp.a * 100) / 100};
+    },
+  };
+};
+
+const card = CARDS[ID]();
+$('#act').textContent = card.act;
+$('#act').onclick = () => { if (born !== null) card.button(); };
+
+function birth(){ if (born !== null) return; born = now; ping(120, .9, 'sawtooth', 500); card.born(); }
+
+function step(dt){
+  now += dt; const age = born === null ? 0 : now - born;
+  for (let i = later.length - 1; i >= 0; i--) if (later[i].t <= now) later.splice(i, 1)[0].fn();
+  sky.material.opacity = ease(clamp(age / .7));
+  const k = 1 - Math.exp(-dt * 6);
+  for (const e of Object.values(E)) {
+    if (born !== null && age >= e.delay) { e.cur.lerp(e.go, k); e.s += (e.sGo - e.s) * k; }
+    e.g.position.copy(e.cur).add(e.off); e.g.scale.setScalar(e.s);
+    const z = e.g.position.z;
+    e.sh.position.set(e.g.position.x + z * .28, e.g.position.y - z * .36, .003); e.sh.scale.setScalar(e.s); e.sh.material.opacity = clamp(z * 9) * .5;
+    e.g.visible = born !== null;
+  }
+  if (born !== null) card.tick(dt, age);
+  stepBits(dt);
+}
+
+/* ========== касания ========== */
+let view = null;                                   /* {camera, renderer, scene, host} */
+function ray(x, y){
+  const r = view.renderer.domElement.getBoundingClientRect(), rc = new THREE.Raycaster();
+  view.scene.updateMatrixWorld(true);
+  rc.setFromCamera(new THREE.Vector2((x - r.left) / r.width * 2 - 1, -(y - r.top) / r.height * 2 + 1), view.camera);
+  return rc;
+}
+function onCard(rc, z){                            /* точка карточки под пальцем на высоте z */
+  const r = rc.ray.clone().applyMatrix4(world.matrixWorld.clone().invert());
+  return r.origin.addScaledVector(r.direction, (z - r.origin.z) / r.direction.z);
+}
+const hits = rc => rc.intersectObjects(Object.values(E).map(e => e.pic).filter(o => o.parent.visible).concat(card.extra ? card.extra().filter(o => o.visible) : []), false).map(h => h.object).sort((a, b) => b.renderOrder - a.renderOrder).map(o => o.userData.id);
+function touch(el, pivotDrag){
+  let d = null;
+  el.addEventListener('pointerdown', e => {
+    d = {x:e.clientX, y:e.clientY, lx:e.clientX, ly:e.clientY, grab:false};
+    if (born !== null && world.visible && card.down) d.grab = card.down(onCard(ray(e.clientX, e.clientY), card.z()));
+    if (d.grab) el.setPointerCapture?.(e.pointerId);
+  });
+  el.addEventListener('pointermove', e => {
+    if (!d) return;
+    if (d.grab) card.move(onCard(ray(e.clientX, e.clientY), card.z()));
+    else if (pivotDrag) pivotDrag(e.clientX - d.lx, e.clientY - d.ly);
+    d.lx = e.clientX; d.ly = e.clientY;
+  });
+  const end = e => {
+    if (!d) return; const s = d; d = null;
+    if (s.grab) return card.up();
+    if (e.type !== 'pointerup' || Math.hypot(e.clientX - s.x, e.clientY - s.y) > 12) return;
+    if (born !== null && world.visible && card.tap) card.tap(hits(ray(e.clientX, e.clientY)));
+  };
+  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+}
+
+function sound(){ try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch (e) {} }
+function shot(){
+  const {renderer, scene, camera, host} = view, box = host.getBoundingClientRect(), k = 2, c = document.createElement('canvas'), g = c.getContext('2d');
+  c.width = box.width * k; c.height = box.height * k; g.fillStyle = '#0b1030'; g.fillRect(0, 0, c.width, c.height);
+  renderer.render(scene, camera);
+  for (const el of [host.querySelector('video'), renderer.domElement]) if (el) { const r = el.getBoundingClientRect(); g.drawImage(el, (r.left - box.left) * k, (r.top - box.top) * k, r.width * k, r.height * k); }
+  g.font = `700 ${15 * k}px Arial`; g.textAlign = 'center'; g.fillStyle = '#fff'; g.shadowColor = '#000'; g.shadowBlur = 8;
+  g.fillText('– ◆ Карточки от Вадима ◆ –', c.width / 2, c.height - 16 * k);
+  $('#snap img').src = c.toDataURL('image/jpeg', .9); $('#snap').style.display = 'flex';
+}
+$('#photo').onclick = shot;
+$('#snap button').onclick = () => $('#snap').style.display = 'none';
+
+function freeMode(){
+  $('#start').style.display = 'none'; $('#ar').style.display = 'none'; sound();
+  const host = $('#free'), renderer = new THREE.WebGLRenderer({antialias:true}); renderer.setPixelRatio(Math.min(2, devicePixelRatio)); host.appendChild(renderer.domElement);
+  const scene = new THREE.Scene(); scene.background = new THREE.Color('#22092c');
+  const camera = new THREE.PerspectiveCamera(36, 1, .01, 50), pivot = new THREE.Group(); scene.add(pivot); pivot.add(world); pivot.rotation.x = -.3;
+  tex('karta.jpg?v=1').then(t => { const c = plane(1, 1.5, t, -20, {transparent:false, side:THREE.FrontSide}); c.position.z = -.004; world.add(c); });
+  const size = () => { const w = host.clientWidth, h = host.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; const fit = Math.max(1.72, 1.1 / camera.aspect); camera.position.set(0, -.02, fit / 2 / Math.tan(THREE.MathUtils.degToRad(18))); camera.updateProjectionMatrix(); };
+  addEventListener('resize', size); size(); $('#ui').style.display = 'block';
+  view = {renderer, scene, camera, host};
+  touch(renderer.domElement, (dx, dy) => { pivot.rotation.y = Math.max(-.6, Math.min(.6, pivot.rotation.y + dx * .005)); pivot.rotation.x = Math.max(-.9, Math.min(.35, pivot.rotation.x + dy * .005)); });
+  const clock = new THREE.Clock(); setTimeout(birth, 600);
+  renderer.setAnimationLoop(() => { step(Math.min(.05, clock.getDelta())); renderer.render(scene, camera); });
+}
+$('#nocam').onclick = freeMode;
+$('#cam').textContent = 'Включить камеру'; $('#cam').disabled = $('#nocam').disabled = false;
+
+/* проверка без телефона */
+if (location.search === '?test') window.TEST = {
+  tracking:() => born !== null, visible:() => born !== null && world.visible, state:() => card.state(),
+  /* точка предмета (доли от центра) → точка экрана */
+  point(id, dx = 0, dy = 0){
+    const e = E[id]; view.scene.updateMatrixWorld(true);
+    const v = V(e.g.position.x + dx * e.w * e.s, e.g.position.y + dy * e.h * e.s, e.g.position.z).applyMatrix4(world.matrixWorld).project(view.camera);
+    const r = view.renderer.domElement.getBoundingClientRect();
+    return {x:r.left + (v.x + 1) / 2 * r.width, y:r.top + (1 - v.y) / 2 * r.height};
+  },
+};
+
+$('#cam').onclick = async () => {
+  sound(); $('#cam').disabled = true; $('#cam').textContent = 'Включаю…'; $('#msg').textContent = '';
+  try {
+    const {MindARThree} = await import('../lib/mindar-image-three.prod.js');
+    const host = $('#ar'), ar = new MindARThree({container:host, imageTargetSrc:'card.mind?v=1', uiLoading:'no', uiScanning:'no', uiError:'no', warmupTolerance:2, missTolerance:8});
+    const {renderer, scene, camera} = ar, anchor = ar.addAnchor(0);
+    world.matrixAutoUpdate = false; world.visible = false; scene.add(world);
+    let seen = false, gone;
+    anchor.onTargetFound = () => { clearTimeout(gone); lost = false; seen = true; world.visible = true; birth(); $('#hint').style.display = 'none'; $('#ui').style.display = 'block'; };
+    /* карточки не видно – убрать всё: телефон не знает, где стол, и предметы повисли бы поверх комнаты */
+    anchor.onTargetLost = () => { seen = false; gone = setTimeout(() => { lost = true; world.visible = false; $('#hint').style.display = 'block'; $('#ui').style.display = 'none'; }, 300); };
+    await ar.start();
+    $('#start').style.display = 'none'; $('#hint').style.display = 'block'; $('#free').style.display = 'none';   /* пустой слой не должен забирать касания у камеры */
+    view = {renderer, scene, camera, host};
+    touch(host);
+    const clock = new THREE.Clock();
+    renderer.setAnimationLoop(() => { if (seen) { world.matrix.copy(anchor.group.matrix); world.matrixWorldNeedsUpdate = true; } const dt = Math.min(.05, clock.getDelta()); if (!lost) step(dt); renderer.render(scene, camera); });
+  } catch (e) {
+    console.error(e);
+    $('#cam').textContent = 'Включить камеру'; $('#cam').disabled = false;
+    $('#msg').textContent = 'Камера не открылась. Откройте эту страницу в Safari или Chrome и разрешите камеру – или смотрите без камеры.';
+  }
+};
+</script>
+</body>
+</html>

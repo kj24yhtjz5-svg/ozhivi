@@ -553,6 +553,158 @@ CARDS.umnozhenie = () => {
   };
 };
 
+/* ---------- дуб или дуп: парный согласный на конце ---------- */
+CARDS.soglasnye = () => {
+  const OR = '#d9730d', GR = '#1e7d3a', INK = '#0b1033';
+  /* до буквы, буква, её пара, после, слышу на конце, много: начало и конец, картинка, ширина, группа [dx, dy, ширина, зеркально] */
+  const W = {
+    dub:{a:'ду', ch:'б', alt:'п', b:'', snd:'п', m:['ду', 'ы'], hear:'[б]', pic:'dub_c', w:24, gr:[[-8.5,-.5,17],[8.5,-.5,17],[0,1,20.4]]},
+    nozh:{a:'но', ch:'ж', alt:'ш', b:'', snd:'ш', m:['но', 'и'], hear:'[ж]', pic:'nozh_r', w:22, gr:[[-9,-1,17],[0,0,18],[9,1,17]]},
+    glaz:{a:'гла', ch:'з', alt:'с', b:'', snd:'с', m:['гла', 'а'], hear:'[з]', pic:'glaz', w:28, gr:[[-8.6,0,16.5],[8.6,0,16.5,1]]},
+    flag:{a:'фла', ch:'г', alt:'к', b:'', snd:'к', m:['фла', 'и'], hear:'[г’]', pic:'flag', w:19, gr:[[-9,1,16],[9,1,16],[0,-.5,18]]},
+    tort:{a:'тор', ch:'т', alt:'д', b:'', snd:'т', m:['тор', 'ы'], hear:'[т]', pic:'tort', w:23, gr:[[-9,-1,16],[9,-1,16],[0,2,19]]},
+  };
+  const TILES = ['nozh', 'glaz', 'flag', 'tort'];
+  const w1 = E.w1, w2 = E.w2, kot = E.kot;
+  const hidden = [E.one, E.many];
+  const T2 = {}, ready2 = Promise.all(Object.entries(W).map(async ([id, w]) => T2[id] = await tex(`img/${w.pic}.png?v=1`)));
+  const G = new THREE.PlaneGeometry(1, 1);
+  const spr = order => { const m = new THREE.Mesh(G, new THREE.MeshBasicMaterial({transparent:true, depthTest:false, depthWrite:false, side:THREE.DoubleSide})); m.renderOrder = order; m.visible = false; world.add(m); return m; };
+  const single = spr(14); single.userData.id = 'single';
+  const group = [spr(15), spr(16), spr(17)];
+  const SC = [25, 47.3], GC = [75, 47.8];           /* центры «один» и «много», мм страницы */
+  let cur = 'dub', phase = 'start', tOut = 0, pop = 0, hop = 0, shake = 0;
+  const solved = new Set();
+  const fit = (mesh, id, width) => { const img = T2[id].image, k = img.height / img.width; let w = width / 100, h = w * k; if (h > .19) { w *= .19 / h; h = .19; } mesh.scale.set(w, h, 1); mesh.material.map = T2[id]; mesh.material.needsUpdate = true; return [w, h]; };
+
+  /* слова под картинками */
+  const cv = () => { const c = document.createElement('canvas'); c.width = 680; c.height = 280; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return {c, t, win:340}; };
+  const c1 = cv(), c2 = cv();
+  const drawWord = (o, pre, letter, col, post, cap) => {
+    const g = o.c.getContext('2d'); g.clearRect(0, 0, 680, 280); g.textBaseline = 'middle'; g.textAlign = 'left';
+    let size = 112; const win = () => size * .92;
+    const width = () => { g.font = `800 ${size}px UB, Arial`; return g.measureText(pre).width + win() + g.measureText(post).width; };
+    while (width() > 660 && size > 50) size -= 4;
+    let x = 340 - width() / 2;
+    g.fillStyle = INK; g.fillText(pre, x, 82); x += g.measureText(pre).width;
+    o.win = x + win() / 2;
+    if (letter) { g.fillStyle = col; g.textAlign = 'center'; g.fillText(letter, o.win, 82); g.textAlign = 'left'; }
+    else { g.fillStyle = '#fff3e0'; g.strokeStyle = OR; g.lineWidth = 8; g.setLineDash([16, 10]); g.beginPath(); g.roundRect(x + 6, 14, win() - 12, 134, 22); g.fill(); g.stroke(); g.setLineDash([]); g.fillStyle = OR; g.textAlign = 'center'; g.font = `800 ${size * .72}px UB, Arial`; g.fillText('?', o.win, 84); g.textAlign = 'left'; g.font = `800 ${size}px UB, Arial`; }
+    x += win(); g.fillStyle = INK; g.fillText(post, x, 82);
+    g.textAlign = 'left'; g.font = '800 62px Arial'; let cx = 340 - g.measureText(cap).width / 2;
+    for (const part of cap.split(/(\[[^\]]*\])/)) { g.fillStyle = part.startsWith('[') ? '#7b2d8e' : '#2f2745'; g.fillText(part, cx, 232); cx += g.measureText(part).width; }
+    o.t.needsUpdate = true;
+  };
+  const words = () => {
+    const w = W[cur], ok = solved.has(cur);
+    drawWord(c1, w.a, ok ? w.ch : '', GR, w.b, ok ? `пишу «${w.ch}»` : `на конце слышу [${w.snd}]`);
+    if (phase === 'many' && cur !== 'dub') drawWord(c2, w.m[0], '', OR, w.m[1], 'скажи вслух!');
+    else if (ok || phase === 'many') drawWord(c2, w.m[0], w.ch, OR, w.m[1], `слышу ${w.hear} – ясно!`);
+    else { const g = c2.c.getContext('2d'); g.clearRect(0, 0, 680, 280); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#8a8494'; g.font = '800 70px Arial'; g.fillText('много – это…', 340, 90); c2.t.needsUpdate = true; }
+  };
+  new FontFace('UB', 'url(../lib/Unbounded.ttf)', {weight:'200 900'}).load().then(f => { document.fonts.add(f); words(); }).catch(() => {});
+
+  /* галочки на проверенных словах и летящая буква */
+  const tick_ = canvasTex(128, 128, g => { g.fillStyle = GR; g.strokeStyle = '#fff'; g.lineWidth = 10; g.beginPath(); g.arc(64, 64, 56, 0, 7); g.fill(); g.stroke(); g.lineWidth = 14; g.lineCap = g.lineJoin = 'round'; g.beginPath(); g.moveTo(36, 66); g.lineTo(56, 86); g.lineTo(94, 44); g.stroke(); });
+  const marks = Object.fromEntries(TILES.map(id => { const m = spr(22); m.material.map = tick_; m.scale.set(.058, .058, 1); return [id, m]; }));
+  const fly = spr(40); let flying = null;
+  const flyLetter = ch => {
+    fly.material.map = canvasTex(128, 128, g => { g.fillStyle = OR; g.strokeStyle = '#fff'; g.lineWidth = 9; g.beginPath(); g.arc(64, 64, 56, 0, 7); g.fill(); g.stroke(); g.fillStyle = '#fff'; g.font = '800 80px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(ch, 64, 66); });
+    fly.material.needsUpdate = true;
+    const at = (e, o) => V(e.g.position.x + (o.win / 680 - .5) * e.w, e.g.position.y + e.h * .2, e.g.position.z + .02);
+    flying = {t:0, from:at(w2, c2), to:at(w1, c1)};
+  };
+  const nextWord = () => TILES.find(id => !solved.has(id) && id !== cur) || TILES.find(id => !solved.has(id));
+  const act = t => { $('#act').textContent = t; };
+  const show = id => {
+    cur = id; phase = 'ask'; pop = 0; tOut = 0; flying = null; fly.visible = false; panel();
+    words(); act('Много!'); ping(520, .3, 'triangle', 780);
+  };
+  const many = () => {
+    phase = 'many'; tOut = 0; words(); const w = W[cur];
+    w.gr.forEach((_, i) => after(.15 + i * .25, () => ping(440 * 1.2 ** i, .2, 'sine')));
+  };
+  const finish = () => {
+    const w = W[cur]; solved.add(cur); phase = 'done'; words(); flyLetter(w.ch);
+    after(.8, () => { yes(); burst(V(w1.home.x, w1.home.y + .03, .2), 34); hop = now; });
+    if (TILES.every(id => solved.has(id))) { after(1.6, () => { burst(V(-.2, 0, .3)); burst(V(.2, -.2, .3)); yes(); }); act('Заново'); } else act('Следующее слово');
+  };
+  const choose = ch => {
+    const w = W[cur];
+    if (ch !== w.ch) { no(); shake = .5; $('#panel p').textContent = `Нет. Скажи вслух: «${w.m[0]}${w.ch}${w.m[1]}». Слышно ${w.hear}.`; return; }
+    panel(); finish();
+  };
+  const ask = () => {
+    const w = W[cur];
+    panel('Какой звук?', `Скажи «много» вслух. Какой звук перед «${w.m[1]}»? Выбери букву.`, (Math.random() < .5 ? [w.ch, w.alt] : [w.alt, w.ch]).map(ch => [ch, () => choose(ch), 'big']));
+  };
+
+  return {
+    act:'Проверить слово',
+    born(){
+      w1.pic.material.map = c1.t; w2.pic.material.map = c2.t; words();
+      lift('w1', .04, .2); lift('w2', .04, .3); lift('kot', .08, .4); TILES.forEach((id, i) => lift('t_' + id, .035, .5 + i * .12));
+      ready2.then(() => {
+        phase = 'ask'; pop = 0; words();
+        after(1.4, () => { if (cur === 'dub' && phase === 'ask') many(); });
+        after(3.3, () => { if (cur === 'dub' && phase === 'many') finish(); });
+      });
+    },
+    tick(dt){
+      for (const e of hidden) { e.g.visible = false; e.sh.material.opacity = 0; }
+      w1.sh.material.opacity = w2.sh.material.opacity = 0;
+      const w = W[cur], live = phase !== 'start';
+      pop = Math.min(1, pop + dt * 2.5); tOut += dt; shake = Math.max(0, shake - dt);
+      if (live) {
+        const [sw, sh] = fit(single, cur, w.w), s = ease(pop);
+        single.visible = true; single.scale.set(sw * s, sh * s, 1);
+        single.position.set(X(SC[0]) + Math.sin(shake * 45) * .012 * (shake > 0), Y(SC[1]) + Math.sin(now * 2) * .004, .045);
+        const out = phase === 'many' || phase === 'done';
+        group.forEach((m, i) => {
+          const q = w.gr[i]; m.visible = false; if (!out || !q) return;
+          const t = phase === 'done' ? 1 : clamp((tOut - .1 - i * .25) / .55); if (t <= 0) return;
+          const [gw, gh] = fit(m, cur, q[2]), k = ease(t), arc = Math.sin(t * Math.PI);
+          m.visible = true; m.scale.set(gw * (q[3] ? -1 : 1), gh, 1);
+          m.position.set(X(SC[0]) + (X(GC[0] + q[0]) - X(SC[0])) * k, Y(SC[1]) + (Y(GC[1] + q[1]) - Y(SC[1])) * k + arc * .13 + (t === 1 ? Math.sin(now * 3 + i * 2) * .004 : 0), .045 + arc * .15 + i * .002);
+          m.material.rotation = 0;
+        });
+        if (phase === 'many' && cur !== 'dub' && tOut > .3 + w.gr.length * .25 + .3 && $('#panel').style.display !== 'block') ask();
+      }
+      if (flying) {
+        flying.t += dt / .75; const t = clamp(flying.t), arc = Math.sin(t * Math.PI);
+        fly.visible = t < 1; fly.position.copy(flying.from).lerp(flying.to, ease(t)); fly.position.y += arc * .12; fly.position.z += arc * .18; fly.scale.setScalar(.075 * (1 + arc * .5));
+        if (t >= 1) flying = null;
+      }
+      TILES.forEach((id, i) => {
+        const e = E['t_' + id], on = id === cur;
+        e.off.set(0, 0, on ? .05 : Math.sin(now * 2 + i) * .004); e.sGo = on ? 1.08 : 1;
+        const m = marks[id]; m.visible = solved.has(id); m.position.set(e.g.position.x + e.w * e.s * .4, e.g.position.y + e.h * e.s * .36, e.g.position.z + .006);
+      });
+      const j = hop ? now - hop : 9;
+      kot.off.set(0, j < 1.2 ? Math.abs(Math.sin(j * 8)) * .045 * (1.2 - j) : 0, 0);
+      if (TILES.every(id => solved.has(id)) && phase === 'done') top_('Все слова проверены!<small>4 из 4 – молодец</small>');
+      else if (phase === 'ask') top_(cur === 'dub' ? 'Дуб или дуп?<small>скажем «много» и услышим</small>' : `${w.a}?${w.b} – на конце слышу [${w.snd}]<small>нажми «Много!»</small>`);
+      else if (phase === 'many') top_(cur === 'dub' ? 'Много – дубы!<small>теперь звук [б] слышен ясно</small>' : 'Много – это…<small>скажи вслух и выбери букву</small>');
+      else if (phase === 'done') top_(`${w.a}${w.ch}${w.b} – ${w.m[0]}${w.ch}${w.m[1]}<small>${cur === 'dub' ? 'теперь нажми на картинку внизу' : `слышу ${w.hear} – пишу «${w.ch}»`}</small>`);
+      else top_('');
+    },
+    tap(hit){
+      const t = hit.find(i => i && i.startsWith('t_'));
+      if (t) { const id = t.slice(2); if (phase === 'start') return; if (solved.has(id)) { cur = id; phase = 'done'; pop = 0; tOut = 9; panel(); words(); act(nextWord() ? 'Следующее слово' : 'Заново'); ping(700, .3); } else show(id); return; }
+      if (hit.includes('single')) { shake = .5; ping(600, .2, 'triangle', 900); }
+    },
+    extra:() => [single],
+    button(){
+      if (phase === 'many' && cur !== 'dub') return;
+      if (phase === 'ask' && cur !== 'dub') return many();
+      const n = nextWord();
+      if (n) return show(n);
+      if (phase !== 'start') { solved.clear(); show('nozh'); }
+    },
+    state:() => ({cur, phase, solved:[...solved]}),
+  };
+};
+
 const card = CARDS[ID]();
 $('#act').textContent = card.act;
 $('#act').onclick = () => { if (born !== null) card.button(); };
@@ -663,7 +815,7 @@ $('#cam').onclick = async () => {
     /* карточки не видно – убрать всё: телефон не знает, где стол, и предметы повисли бы поверх комнаты */
     anchor.onTargetLost = () => { seen = false; gone = setTimeout(() => { lost = true; world.visible = false; $('#hint').style.display = 'block'; $('#ui').style.display = 'none'; }, 300); };
     await ar.start();
-    $('#start').style.display = 'none'; $('#hint').style.display = 'block';
+    $('#start').style.display = 'none'; $('#hint').style.display = 'block'; $('#free').style.display = 'none';   /* пустой слой не должен забирать касания у камеры */
     view = {renderer, scene, camera, host};
     touch(host);
     const clock = new THREE.Clock();

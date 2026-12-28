@@ -1,0 +1,831 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Живая карточка: ДУБ ИЛИ ДУП?</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden;background:#22092c;font-family:Arial,sans-serif;color:#fff}
+#ar,#free{position:fixed;inset:0;overflow:hidden;touch-action:none}
+button{font:700 17px Arial,sans-serif;border:0;border-radius:30px;padding:12px 22px;background:#e9c46a;color:#1b1400}
+button.g{background:rgba(255,255,255,.16);color:#fff;border:1.5px solid rgba(255,255,255,.55)}
+#start{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:20px;background:#22092c}
+#start h1{font-size:30px;line-height:1.12;color:#e9c46a}
+#start img{height:38vh;border-radius:12px;box-shadow:0 0 36px rgba(233,196,106,.55);animation:fl 3s ease-in-out infinite}
+@keyframes fl{50%{transform:translateY(-9px) rotate(1.5deg)}}
+#start p{font-size:16px;line-height:1.35;max-width:330px}
+#msg{color:#ffd0c0}
+#hint{position:fixed;left:50%;transform:translateX(-50%);top:calc(12px + env(safe-area-inset-top));z-index:11;background:rgba(10,12,34,.82);border:1px solid #e9c46a;border-radius:22px;padding:10px 18px;font-weight:700;font-size:15px;white-space:nowrap;display:none}
+#ui{display:none}
+#top{position:fixed;left:50%;transform:translateX(-50%);top:calc(10px + env(safe-area-inset-top));z-index:10;width:max-content;max-width:94%;background:rgba(10,12,34,.86);border:1.5px solid #e9c46a;border-radius:18px;padding:9px 18px;text-align:center;font-weight:700;font-size:18px;line-height:1.3;display:none}
+#top small{display:block;font-size:14px;font-weight:400;color:#f3e6c2}
+#ctl{position:fixed;left:0;right:0;bottom:calc(68px + env(safe-area-inset-bottom));z-index:10;display:flex;justify-content:center;gap:6px}
+#ctl button{font-size:14px;padding:9px 10px;background:#fff;color:#0a1d44;white-space:nowrap}
+#bar{position:fixed;left:0;right:0;bottom:calc(14px + env(safe-area-inset-bottom));z-index:10;display:flex;justify-content:center;gap:10px}
+#panel{position:fixed;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:12;background:rgba(12,14,40,.94);border:2px solid #e9c46a;border-radius:18px;padding:12px 16px;display:none;text-align:center}
+#panel h2{font-size:24px;color:#ffe08a;margin-bottom:4px}
+#panel p{font-size:16px;line-height:1.35;margin-bottom:10px}
+#panel .row{display:flex;gap:12px;justify-content:center}
+#panel .row button{min-width:92px}
+#panel .row button.big{font-size:28px;padding:8px 26px}
+#snap{position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.92);display:none;flex-direction:column;align-items:center;justify-content:center;gap:12px}
+#snap img{max-width:92%;max-height:76%;border-radius:10px;-webkit-user-select:auto;user-select:auto;-webkit-touch-callout:default}
+</style>
+<script type="importmap">{"imports":{"three":"../lib/three.module.js","three/addons/renderers/CSS3DRenderer.js":"../lib/CSS3DRenderer.js"}}</script>
+</head>
+<body>
+<div id="ar"></div><div id="free"></div>
+<div id="start">
+  <h1>ДУБ<br>ИЛИ ДУП?</h1>
+  <img src="karta.jpg?v=1" alt="карточка">
+  <p>Положи карточку на стол, включи камеру и наведи на неё телефон.<br><b>Скажи «много» – и буква найдётся. Потом проверь слова сам.</b></p>
+  <button id="cam" disabled>Загружаю…</button>
+  <button id="nocam" class="g" disabled>Смотреть без камеры</button>
+  <p id="msg"></p>
+</div>
+<div id="hint">Наведи телефон на всю карточку</div>
+<div id="ui">
+  <div id="top"></div>
+  <div id="bar"><button id="act"></button><button id="photo" class="g">Фото</button></div>
+  <div id="panel"><h2></h2><p></p><div class="row"></div></div>
+</div>
+<div id="snap"><img alt="фото с карточкой"><p>Подержи палец на фото, чтобы сохранить</p><button>Закрыть</button></div>
+
+<script type="module">
+import * as THREE from 'three';
+const ID = 'soglasnye';
+const $ = s => document.querySelector(s);
+const data = await (await fetch('data.json', {cache:'no-cache'})).json();
+const loader = new THREE.TextureLoader();
+const tex = f => new Promise((ok, no) => loader.load(f, t => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; ok(t); }, undefined, no));
+const T = {};
+await Promise.all(Object.keys(data.mesta).map(async id => T[id] = await tex(`img/${id}.png?v=1`)));
+const bgTex = await tex('fon.jpg?v=1');
+
+/* карточка: ширина 1, высота 1.5, центр – 0; мм → единицы */
+const X = mm => mm / 100 - .5, Y = mm => .75 - mm / 100;
+const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+const clamp = x => Math.min(1, Math.max(0, x)), ease = x => 1 - (1 - x) ** 3;
+const rnd = (a, b) => a + Math.random() * (b - a);
+const world = new THREE.Group();
+
+function plane(w, h, map, order, opt = {}){
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({map, transparent:true, depthWrite:false, depthTest:false, side:THREE.DoubleSide, ...opt}));
+  m.renderOrder = order; return m;
+}
+function canvasTex(w, h, draw){ const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; }
+const softRect = canvasTex(128, 128, g => { g.filter = 'blur(9px)'; g.fillStyle = 'rgba(0,0,0,.9)'; g.beginPath(); g.roundRect(14, 14, 100, 100, 14); g.fill(); });
+const softDisc = canvasTex(128, 128, g => { const r = g.createRadialGradient(64,64,20,64,64,64); r.addColorStop(0, 'rgba(0,0,0,.85)'); r.addColorStop(.7, 'rgba(0,0,0,.6)'); r.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = r; g.fillRect(0,0,128,128); });
+const glow = col => canvasTex(128, 128, g => { const r = g.createRadialGradient(64,64,4,64,64,64); r.addColorStop(0, col); r.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = r; g.fillRect(0,0,128,128); });
+
+/* небо на месте напечатанного: предметы «уходят» из бумаги */
+const nb = data.nebo;
+const sky = plane(nb.w / 100, nb.h / 100, bgTex, -10, {opacity:0, side:THREE.FrontSide});
+sky.position.set(X(nb.x + nb.w / 2), Y(nb.y + nb.h / 2), .002); world.add(sky);
+
+/* каждый предмет карточки – отдельный слой с тенью */
+const E = {};
+for (const [id, m] of Object.entries(data.mesta)) {
+  const g = new THREE.Group(), w = m.w / 100, h = m.h / 100, pic = plane(w, h, T[id], 10);
+  g.add(pic); pic.userData.id = id;
+  const home = V(X(m.x), Y(m.y), .004);
+  g.position.copy(home);
+  const sh = plane(w * 1.08, h * 1.08, id === 'dial' ? softDisc : softRect, -5, {opacity:0});
+  world.add(sh, g);
+  E[id] = {id, g, pic, sh, w, h, home, cur:home.clone(), go:home.clone(), off:V(), s:1, sGo:1, delay:0};
+}
+function lift(id, z, delay = 0){ const e = E[id]; e.go.set(e.home.x, e.home.y, z); e.delay = delay; }
+
+/* салют */
+const bits = [];
+const BIT = ['#ffd23f', '#ff5d73', '#4fd1ff', '#7dff9b', '#c58bff'].map(c => glow(c));
+function burst(p, n = 46){
+  for (let i = 0; i < n; i++) {
+    const s = plane(.028, .028, BIT[i % BIT.length], 60); s.position.copy(p); world.add(s);
+    const a = Math.random() * 7, v = rnd(.15, .55);
+    bits.push({s, t:0, v:V(Math.cos(a) * v, Math.sin(a) * v + .15, rnd(.05, .4))});
+  }
+}
+function stepBits(dt){
+  for (let i = bits.length - 1; i >= 0; i--) { const b = bits[i]; b.t += dt; b.v.y -= dt * .6; b.s.position.addScaledVector(b.v, dt); b.s.material.opacity = clamp(1.5 - b.t);
+    if (b.t > 1.5) { world.remove(b.s); b.s.material.dispose(); b.s.geometry.dispose(); bits.splice(i, 1); } }
+}
+
+/* звуки – без голоса */
+let ac;
+function ping(f, len = .3, type = 'sine', to = f * 1.5){ if (!ac) return; const o = ac.createOscillator(), g = ac.createGain(), n = ac.currentTime; o.type = type; o.frequency.setValueAtTime(f, n); o.frequency.exponentialRampToValueAtTime(to, n + len); g.gain.setValueAtTime(.001, n); g.gain.exponentialRampToValueAtTime(.15, n + .02); g.gain.exponentialRampToValueAtTime(.001, n + len); o.connect(g).connect(ac.destination); o.start(n); o.stop(n + len); }
+const yes = () => [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => ping(f, .28, 'triangle', f), i * 110));
+const no = () => ping(220, .35, 'sawtooth', 110);
+
+/* подписи на экране */
+function top_(html){ const t = $('#top'); if (html !== t.dataset.h) { t.innerHTML = html || ''; t.dataset.h = html || ''; } t.style.display = html ? 'block' : 'none'; }
+function panel(h, p, buttons){
+  const box = $('#panel');
+  if (!h) { box.style.display = 'none'; $('#bar').style.display = 'flex'; return; }
+  box.querySelector('h2').textContent = h; box.querySelector('p').textContent = p;
+  const row = box.querySelector('.row'); row.textContent = '';
+  for (const [name, fn, cls] of buttons) { const b = document.createElement('button'); b.textContent = name; if (cls) b.className = cls; b.onclick = fn; row.appendChild(b); }
+  box.style.display = 'block'; $('#bar').style.display = 'none';
+}
+
+let born = null, now = 0, lost = false;
+const later = [];
+const after = (sec, fn) => later.push({t:now + sec, fn});
+
+/* ========== сценарии карточек ========== */
+const CARDS = {};
+
+/* ---------- часы ---------- */
+CARDS.chasy = () => {
+  const d = E.dial, R = d.w / 2, u = d.w / 100;
+  const hand = (len, wid, color, order) => {
+    const s = new THREE.Shape(), r = wid / 2, tail = 4 * u;
+    s.moveTo(-r, -tail); s.lineTo(-r, len); s.absarc(0, len, r, Math.PI, 0, true); s.lineTo(r, -tail); s.absarc(0, -tail, r, 0, Math.PI, true);
+    const m = new THREE.Mesh(new THREE.ShapeGeometry(s), new THREE.MeshBasicMaterial({color, depthTest:false, depthWrite:false, transparent:true}));
+    m.renderOrder = order; return m;
+  };
+  const hh = hand(19 * u, 4.2 * u, 0xc62828, 20), mh = hand(33 * u, 2.8 * u, 0x1b4aa0, 21);
+  const cap = new THREE.Mesh(new THREE.CircleGeometry(3.2 * u, 32), new THREE.MeshBasicMaterial({color:0xe9c46a, depthTest:false, transparent:true})); cap.renderOrder = 22;
+  hh.position.z = .012; mh.position.z = .022; cap.position.z = .028; d.g.add(hh, mh, cap);
+  let total = 610, spin = null, grab = null, goal = null, solved = false;
+  const show = () => { const t = ((Math.round(total) % 720) + 720) % 720; return `${Math.floor(t / 60) || 12} ч ${String(t % 60).padStart(2, '0')} мин`; };
+  const label = () => {
+    if (goal !== null && !solved) top_(`Поставь: ${fmt(goal)}<small>сейчас на часах ${show()}</small>`);
+    else if (solved) top_(`Верно! ${fmt(goal)}<small>ты молодец</small>`);
+    else top_(`${show()}<small>крути стрелки пальцем</small>`);
+  };
+  const fmt = t => `${Math.floor(t / 60) || 12} ч ${String(t % 60).padStart(2, '0')} мин`;
+  const angle = p => Math.atan2(p.x - d.g.position.x, p.y - d.g.position.y) * 180 / Math.PI;
+  return {
+    act:'Загадай время',
+    born(){
+      lift('dial', .045, .2);
+      const n = new Date(), real = (n.getHours() % 12) * 60 + n.getMinutes();
+      spin = {from:610, to:720 * 2 + real, t:-.9, dur:3.2, tick:0};
+    },
+    tick(dt){
+      if (spin) { spin.t += dt; const k = clamp(spin.t / spin.dur); total = spin.from + (spin.to - spin.from) * ease(k);
+        spin.tick -= dt; if (spin.t > 0 && spin.tick < 0 && k < .9) { ping(1500, .04, 'square', 900); spin.tick = .11 + k * .2; }
+        if (k >= 1) { total = spin.to % 720; spin = null; yes(); } }
+      hh.rotation.z = -THREE.MathUtils.degToRad((total % 720) * .5);
+      mh.rotation.z = -THREE.MathUtils.degToRad((total % 60) * 6);
+      d.sGo = grab ? 1.04 : 1;
+      label();
+    },
+    z:() => d.g.position.z,
+    down(p){
+      const r = Math.hypot(p.x - d.g.position.x, p.y - d.g.position.y);
+      if (r > R * 1.15) return false;
+      spin = null; if (solved) { goal = null; solved = false; $('#act').textContent = 'Загадай время'; }
+      grab = {a:angle(p), hour:r < R * .42}; return true;
+    },
+    move(p){
+      if (!grab) return; const a = angle(p); let da = a - grab.a; da = ((da + 540) % 360) - 180; grab.a = a;
+      const before = Math.floor(total / 5); total += grab.hour ? da * 2 : da / 6; if (total < 0) total += 720;
+      if (Math.floor(total / 5) !== before) ping(1500, .03, 'square', 900);
+    },
+    up(){
+      if (!grab) return; grab = null; total = Math.round(total) % 720;
+      if (goal !== null && !solved) {
+        const miss = Math.abs(((total - goal + 1080) % 720) - 360);
+        if (miss <= 2) { total = goal; solved = true; yes(); burst(V(d.g.position.x, d.g.position.y, .2)); $('#act').textContent = 'Ещё загадку'; }
+      }
+    },
+    button(){
+      spin = null; solved = false;
+      let g; do g = (1 + Math.floor(Math.random() * 12)) % 12 * 60 + 5 * Math.floor(Math.random() * 12); while (Math.abs(g - total) < 20);
+      goal = g; $('#act').textContent = 'Другое время'; ping(520, .4, 'triangle', 1040);
+    },
+    state:() => ({total, goal, solved}),
+  };
+};
+
+/* ---------- звонкие и глухие ---------- */
+CARDS.zvuki = () => {
+  const W = {
+    dub:{a:'ду', b:'', snd:'п', right:'б', opts:['б','п'], check:'дубы', hear:'[б]'},
+    morkov:{a:'морко', b:'ь', snd:'ф’', right:'в', opts:['в','ф'], check:'моркови', hear:'[в’]'},
+    flag:{a:'фла', b:'', snd:'к', right:'г', opts:['г','к'], check:'флаги', hear:'[г’]'},
+    medved:{a:'медве', b:'ь', snd:'т’', right:'д', opts:['д','т'], check:'медведи', hear:'[д’]'},
+    nozh:{a:'но', b:'', snd:'ш', right:'ж', opts:['ж','ш'], check:'ножи', hear:'[ж]'},
+    glaz:{a:'гла', b:'', snd:'с', right:'з', opts:['з','с'], check:'глаза', hear:'[з]'},
+  };
+  const ids = Object.keys(W), done = new Set(), front = {}, anim = {};
+  const coin = (ch, fill, ink) => canvasTex(128, 128, g => { g.fillStyle = fill; g.strokeStyle = '#fff'; g.lineWidth = 8; g.beginPath(); g.arc(64, 64, 56, 0, 7); g.fill(); g.stroke(); g.fillStyle = ink; g.font = '700 82px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(ch, 64, 68); });
+  const Q = coin('?', '#e9c46a', '#2a0b33'), bubble = {};
+  const solvedTex = id => { const e = E[id], w = W[id], img = T[id].image; return canvasTex(820, 604, g => {
+    g.fillStyle = '#fff6dc'; g.strokeStyle = '#e9c46a'; g.lineWidth = 16; g.beginPath(); g.roundRect(8, 8, 804, 588, 48); g.fill(); g.stroke();
+    const k = img.width / (e.w * 100);   /* точек на мм */
+    g.save(); g.beginPath(); g.roundRect(40, 60, 300, 373, 36); g.clip(); g.drawImage(img, 1.9 * k, 2.1 * k, 16.4 * k, 20.4 * k, 40, 60, 300, 373); g.restore();
+    const x = 580, parts = [[w.a, '#2a0b33'], [w.right, '#c62828'], [w.b, '#2a0b33']];
+    let size = 120; const full = () => { g.font = `700 ${size}px Arial`; return parts.reduce((v, p) => v + g.measureText(p[0]).width, 0); };
+    while (full() > 420 && size > 60) size -= 4;
+    let cx = x - full() / 2; g.textAlign = 'left'; g.textBaseline = 'middle';
+    for (const [s, c] of parts) { g.fillStyle = c; g.fillText(s, cx, 210); cx += g.measureText(s).width; }
+    g.textAlign = 'center'; g.fillStyle = '#6a5a70'; g.font = '700 48px Arial'; g.fillText('проверка:', x, 360);
+    g.fillStyle = '#1c6b2a'; g.font = '700 72px Arial'; g.fillText(w.check, x, 440);
+    g.fillStyle = '#6a5a70'; g.font = '700 46px Arial'; g.fillText(`слышно ${w.hear}`, x, 520);
+  }); };
+  ids.forEach(id => { front[id] = T[id]; const b = plane(.075, .075, Q, 30); b.visible = false; world.add(b); bubble[id] = b; });
+  let open = null;
+  const score = () => top_(done.size === 6 ? 'Все буквы проверены!<small>6 из 6 – молодец</small>' : `Проверено: ${done.size} из 6<small>нажми на картинку</small>`);
+  const choose = (id, ch) => {
+    const w = W[id], e = E[id];
+    if (ch !== w.right) { no(); anim[id] = {shake:0}; $('#panel p').textContent = `Нет. Слышим [${w.snd}], а проверка – ${w.check}: там слышно ${w.hear}.`; return; }
+    panel(); open = null; done.add(id); anim[id] = {flip:0}; yes();
+    after(.7, () => burst(V(e.home.x, e.home.y, .2), 30));
+    if (done.size === 6) after(1.3, () => { burst(V(-.2, 0, .3)); burst(V(.2, -.25, .3)); yes(); });
+  };
+  return {
+    act:'Заново',
+    born(){ ids.forEach((id, i) => { lift(id, .04, .3 + i * .18); after(.9 + i * .22, () => { bubble[id].visible = true; ping(440 * 1.12 ** i, .2, 'sine'); }); }); },
+    tick(dt){
+      ids.forEach((id, i) => {
+        const e = E[id], a = anim[id];
+        e.off.set(0, 0, open === id ? .08 : Math.sin(now * 2 + i) * .006); e.sGo = open === id ? 1.1 : 1; e.pic.renderOrder = open === id ? 14 : 10;
+        if (a && a.shake !== undefined) { a.shake += dt; e.off.x = Math.sin(a.shake * 45) * .018 * clamp(1 - a.shake / .5); if (a.shake > .5) delete anim[id]; }
+        if (a && a.flip !== undefined) { a.flip += dt; const k = clamp(a.flip / .9); e.pic.rotation.y = k * Math.PI * 2; e.off.z = Math.sin(k * Math.PI) * .2;
+          if (k > .25 && !a.swapped) { a.swapped = true; e.pic.material.map = a.tex = solvedTex(id); }
+          if (k > .25 && k < .75) e.pic.rotation.y += Math.PI;   /* оборот не виден зеркальным */
+          if (k >= 1) { e.pic.rotation.y = 0; delete anim[id]; } }
+        const b = bubble[id];
+        b.position.set(e.g.position.x - .04 * e.s, e.g.position.y + .109 * e.s + Math.sin(now * 4 + i * 1.3) * .003, e.g.position.z + .004);
+        b.material.map = done.has(id) ? (b.userData.coin = b.userData.coin || coin(W[id].right, '#2e9e4f', '#fff')) : Q;
+      });
+      score();
+    },
+    tap(ids_){
+      const id = ids_.find(i => W[i]); if (!id || done.has(id)) { if (id) { anim[id] = {flip:0, swapped:true}; ping(700, .3); } return; }
+      open = id; const w = W[id]; ping(520, .3, 'triangle', 780);
+      panel(`${w.a}?${w.b}`, `Слышим [${w.snd}]. Проверка: ${w.check}. Какую букву пишем?`, w.opts.map(ch => [ch, () => choose(id, ch), 'big']));
+    },
+    button(){ done.clear(); open = null; panel(); ids.forEach(id => { E[id].pic.material.map = front[id]; delete anim[id]; E[id].pic.rotation.y = 0; }); ping(500, .4, 'sine', 250); },
+    state:() => ({done:done.size, open}),
+  };
+};
+
+/* ---------- мой дом ---------- */
+CARDS.dom = () => {
+  const rooms = {bedroom:['bedroom', 'спальне', '#8d2f4d'], bathroom:['bathroom', 'ванной', '#155b7c'], living:['living room', 'гостиной', '#8a5a12'], kitchen:['kitchen', 'кухне', '#8f4418']};
+  const ids = Object.keys(rooms), doors = {}, kot = E.kot;
+  let where = null, open = null, found = false, tries = 0, message = '', hiding = false;
+  ids.forEach(id => {
+    const e = E[id], [, , color] = rooms[id];
+    /* дверь на петле у левого края, за ней – стена комнаты */
+    const hinge = new THREE.Group(); hinge.position.x = -e.w / 2; e.pic.position.x = e.w / 2; hinge.add(e.pic); e.g.add(hinge);
+    const back = plane(e.w * .97, e.h * .97, canvasTex(256, 200, g => { const r = g.createRadialGradient(128,100,10,128,100,170); r.addColorStop(0, color); r.addColorStop(1, '#1a0a12'); g.fillStyle = r; g.fillRect(0,0,256,200); }), 6);
+    back.position.z = -.004; back.visible = false; e.g.add(back);
+    doors[id] = {hinge, back, a:0, go:0};
+  });
+  const kotRoom = () => { const e = E[where]; kot.go.set(e.home.x, e.home.y - .045, .045); kot.cur.copy(kot.go); kot.sGo = kot.s = 1.15; };
+  const hide = () => {
+    hiding = true; found = false; open = null; message = '';
+    ids.forEach(id => doors[id].go = 0);
+    const roof = E.roof;
+    kot.pic.renderOrder = 40; kot.go.set(roof.home.x, roof.home.y, .24); kot.sGo = .9; ping(300, .7, 'triangle', 900);
+    after(1, () => { kot.sGo = .01; });
+    after(1.7, () => { let n; do n = ids[Math.floor(Math.random() * ids.length)]; while (n === where); where = n; kot.pic.renderOrder = 7; kotRoom(); hiding = false; ping(900, .25, 'sine', 400); });
+  };
+  return {
+    act:'Спрятать ещё раз',
+    born(){
+      lift('roof', .04, .2); ids.forEach((id, i) => lift(id, .07, .35 + i * .12)); lift('garden', .045, .3); lift('kot', .1, .3);
+      after(1.6, hide);
+    },
+    tick(dt){
+      for (const id of ids) { const d = doors[id]; d.a += (d.go - d.a) * (1 - Math.exp(-dt * 8)); d.hinge.rotation.y = -d.a; d.back.visible = d.a > .03; E[id].pic.renderOrder = 10; }
+      if (where && !hiding && found) kot.off.set(0, Math.abs(Math.sin(now * 6)) * .025, 0); else kot.off.set(0, 0, 0);
+      E.roof.off.z = Math.sin(now * 2) * .008;
+      top_(message || 'Where is the cat?<small>Где котёнок? Открывай двери.</small>');
+    },
+    tap(hit){
+      if (hiding || !where) return;
+      const id = hit.find(i => rooms[i]);
+      if (!id) {
+        if (hit.includes('garden')) { message = 'garden [гарден] – сад<small>в саду котёнка нет</small>'; ping(500, .3); after(2, () => message = ''); }
+        else if (hit.includes('roof')) { message = 'house [хаус] – дом<small>котёнок спрятался в одной из комнат</small>'; ping(500, .3); after(2, () => message = ''); }
+        return;
+      }
+      if (found || doors[id].go) return;
+      const [en, ru] = rooms[id];
+      doors[id].go = 1.38; open = id; tries++; ping(180, .35, 'triangle', 320);
+      if (id === where) {
+        found = true; after(.5, () => { kot.pic.renderOrder = 40; kot.go.z = .2; kot.sGo = 1.7; yes(); burst(V(E[id].home.x, E[id].home.y, .2)); });
+        message = `Yes, he is!<small>The cat is in the ${en}. – Котёнок в ${ru}.</small>`;
+      } else {
+        after(.3, no);
+        message = `No, he isn’t.<small>The cat is not in the ${en}. – В ${ru} его нет.</small>`;
+        after(2, () => { doors[id].go = 0; if (!found) message = ''; });
+      }
+    },
+    button(){ if (!hiding) hide(); },
+    state:() => ({where, found, hiding}),
+  };
+};
+
+/* ---------- басня ---------- */
+CARDS.basnya = () => {
+  const {leb, voz, shu, rak} = E;
+  const ropeTex = canvasTex(64, 16, g => { g.fillStyle = '#b98a4b'; g.fillRect(0,0,64,16); g.strokeStyle = '#6d4a22'; g.lineWidth = 4; for (let x = -16; x < 80; x += 12) { g.beginPath(); g.moveTo(x, 16); g.lineTo(x + 10, 0); g.stroke(); } });
+  /* где на картинке конец верёвки: доли ширины и высоты от центра */
+  const END = {leb:[-.46, -.46], shu:[.48, -.40], rak:[-.48, -.30]};
+  const ropes = Object.fromEntries(Object.keys(END).map(id => { const t = ropeTex.clone(); t.wrapS = THREE.RepeatWrapping; t.needsUpdate = true; const r = plane(1, .011, t, 8); r.visible = false; world.add(r); return [id, r]; }));
+  const drop = [...Array(26)].map(() => { const s = plane(.022, .022, glow('rgba(200,240,255,1)'), 25); s.visible = false; world.add(s); return {s, t:Math.random()}; });
+  const dust = [...Array(16)].map(() => { const s = plane(.07, .05, glow('rgba(225,200,150,.9)'), 7); s.visible = false; world.add(s); return {s, t:Math.random()}; });
+  let coop = null, ready = false, note = 0;
+  const FACT = {
+    leb:['Лебедь', 'Рвётся в облака. Это лебедь-шипун – одна из самых тяжёлых летающих птиц.'],
+    shu:['Щука', 'Тянет в воду. Хищная рыба, бывает длиной больше метра.'],
+    rak:['Рак', 'Пятится назад. Спасаясь, бьёт хвостом и отскакивает.'],
+    voz:['Воз', '«А воз и ныне там» – так говорят, когда дело не двигается.'],
+  };
+  const tie = (id, from, on) => {
+    const r = ropes[id], e = E[id], [u, v] = END[id], flip = Math.sign(e.pic.scale.x) || 1;
+    const to = V(e.g.position.x + u * e.w * e.s * flip, e.g.position.y + v * e.h * e.s, e.g.position.z);
+    const dir = to.clone().sub(from), len = dir.length();
+    r.visible = on && len > .02; if (!r.visible) return;
+    r.position.copy(from).addScaledVector(dir, .5); r.scale.x = len; r.material.map.repeat.x = len * 22;
+    r.quaternion.setFromUnitVectors(V(1, 0, 0), dir.normalize());
+  };
+  const unflip = () => [shu, rak].forEach(e => e.pic.scale.x = 1);
+  return {
+    act:'Договориться!',
+    born(){ lift('leb', .08, .3); lift('voz', .06, .1); lift('shu', .05, .45); lift('rak', .05, .6); after(1.8, () => ready = true); },
+    tick(dt){
+      let rolling = false;
+      if (ready && !coop) {
+        /* каждый тянет в свою сторону – воз только трясётся */
+        const k = i => .022 + .026 * Math.max(0, Math.sin(now * 2.6 + i * 2.1));
+        leb.go.set(leb.home.x + .02 + k(0) * .6, leb.home.y - .025 + k(0) * .5, .08 + k(0) * .4);
+        shu.go.set(shu.home.x - k(1), shu.home.y - k(1) * .9, .05);
+        rak.go.set(rak.home.x + k(2) * 1.1, rak.home.y - k(2) * .5, .05);
+        voz.go.set(voz.home.x, voz.home.y, .06); voz.off.set(Math.sin(now * 23) * .004, Math.sin(now * 31) * .002, 0);
+        leb.off.set(0, Math.sin(now * 9) * .008, 0); rak.off.set(Math.sin(now * 14) * .004, 0, 0); shu.off.set(0, Math.sin(now * 8) * .006, 0);
+        top_('А воз и ныне там!<small>каждый тянет в свою сторону</small>');
+      }
+      if (coop) {
+        coop.t += dt; const roll = ease(clamp((coop.t - 1.4) / 2.6)) * .165; rolling = coop.t > 1.4 && coop.t < 4;
+        const bump = rolling ? Math.abs(Math.sin(now * 14)) * .008 : 0;
+        voz.go.set(-.3 + roll, voz.home.y, .06); voz.off.set(0, bump, 0);
+        leb.go.set(.07 + roll, voz.home.y + .185, .09); rak.go.set(.14 + roll, voz.home.y + .015, .07); shu.go.set(.08 + roll, voz.home.y - .2, .05);
+        leb.off.set(0, Math.sin(now * 9) * .016, 0); shu.off.set(0, Math.sin(now * 8) * .008, 0); rak.off.set(0, rolling ? Math.abs(Math.sin(now * 18)) * .012 : 0, 0);
+        if (rolling) { note -= dt; if (note < 0) { ping(110, .09, 'square', 80); note = .22; } }
+        if (coop.t >= 4 && !coop.win) { coop.win = true; yes(); burst(V(-.1, voz.home.y + .05, .25)); burst(V(.25, voz.home.y + .2, .25)); }
+        top_(coop.t < 4 ? 'Все вместе – раз!<small>тянут в одну сторону</small>' : 'Воз поехал!<small>Дружно не грузно, а врозь хоть брось.</small>');
+      }
+      const tied = ready;
+      const hook = dx => V(voz.g.position.x + dx * voz.w, voz.g.position.y - voz.h * .22, voz.g.position.z - .002);
+      tie('leb', hook(coop ? .3 : 0), tied); tie('shu', hook(coop ? .3 : -.3), tied); tie('rak', hook(coop ? .4 : .36), tied);
+      drop.forEach((d, i) => { d.t = (d.t + dt * 1.4) % 1; d.s.visible = ready && !coop;
+        const a = i / drop.length * Math.PI; d.s.position.set(shu.g.position.x + Math.cos(a) * .2 * (.4 + d.t), shu.g.position.y - .06 + Math.sin(a) * .11 * Math.sin(d.t * Math.PI), .07); d.s.material.opacity = 1 - d.t; });
+      dust.forEach((d, i) => { d.t = (d.t + dt * 1.6) % 1; d.s.visible = rolling; d.s.position.set(voz.g.position.x - voz.w * .35 - d.t * .12, voz.g.position.y - voz.h * .42 + (i % 4) * .012, .05); d.s.material.opacity = (1 - d.t) * .8; d.s.scale.setScalar(.5 + d.t); });
+    },
+    tap(hit){
+      const id = hit.find(i => FACT[i]); if (!id) return;
+      ping(520, .4, 'triangle', 1040);
+      panel(FACT[id][0], FACT[id][1], [['Понятно', () => panel()]]);
+    },
+    button(){
+      if (!ready) return; panel();
+      if (coop) { coop = null; unflip(); [leb, shu, rak].forEach(e => e.sGo = 1); $('#act').textContent = 'Договориться!'; ping(600, .4, 'sine', 300); }
+      else { coop = {t:0}; shu.pic.scale.x = -1; rak.pic.scale.x = -1; rak.sGo = .82; shu.sGo = .9; $('#act').textContent = 'Снова врозь'; ping(440, .6, 'triangle', 880); }
+    },
+    state:() => ({ready, coop:coop ? coop.t : null}),
+  };
+};
+
+/* ---------- умножение: груши и тарелки ---------- */
+CARDS.umnozhenie = () => {
+  const OR = '#d9730d', BL = '#1571b8', GR = '#1e7d3a', INK = '#0b1033';
+  const zap = E.zapis, pyat = E.pyat;
+  const printed = Object.values(E).filter(e => /^[pg]\d/.test(e.id));
+  const plateTex = tex('img/tarelka.png?v=1');
+  const badge = n => canvasTex(128, 128, g => { g.fillStyle = BL; g.strokeStyle = '#fff'; g.lineWidth = 10; g.beginPath(); g.arc(64, 64, 56, 0, 7); g.fill(); g.stroke(); g.fillStyle = '#fff'; g.font = '700 70px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(n, 64, 68); });
+  const plates = [...Array(6)].map((_, i) => {
+    const m = plane(.35, .35, null, 10), b = plane(.064, .064, badge(i + 1), 12);
+    plateTex.then(t => { m.material.map = t; m.material.needsUpdate = true; });
+    m.userData.id = 'tar' + i; m.visible = b.visible = false; world.add(m, b);
+    return {m, b, pos:V(), go:V(), s:0, sGo:0};
+  });
+  const pears = plates.map(() => [...Array(4)].map(() => {
+    const m = plane(.092, .13, T.g0_0, 16); m.visible = false; world.add(m);
+    return {m, on:false, t:1, wait:0, from:V(), out:0, hop:0};
+  }));
+  const SLOT = {2:[[-6,0],[6,0]], 3:[[-6.6,-4.6],[6.6,-4.6],[0,5.6]], 4:[[-6,-6],[6,-6],[-6,6.2],[6,6.2]]};
+  const layout = n => {                          /* центры тарелок, мм страницы */
+    if (n === 2) return [[30,65,1], [70,65,1]];
+    if (n === 3) return [[30,47.5,1], [70,47.5,1], [50,83,1]];
+    if (n === 4) return [[30,47.5,1], [70,47.5,1], [30,83,1], [70,83,1]];
+    const top = [[22.5,51,.76], [50,51,.76], [77.5,51,.76]];
+    return top.concat(n === 5 ? [[36.3,80,.76], [63.7,80,.76]] : [[22.5,80,.76], [50,80,.76], [77.5,80,.76]]);
+  };
+  let per = 3, n = 4, goal = null, solved = false, ready = false, busy = 0, shown = -1;
+
+  /* запись на карточке */
+  const c = document.createElement('canvas'); c.width = 768; c.height = 305;
+  const zt = new THREE.CanvasTexture(c); zt.colorSpace = THREE.SRGBColorSpace; zt.anisotropy = 4;
+  const line = (g, parts, y, size) => {
+    const w = () => { g.font = `700 ${size}px Arial`; return parts.reduce((v, p) => v + g.measureText(p[0]).width, 0); };
+    while (w() > 720 && size > 20) size -= 2;
+    let x = 384 - w() / 2;
+    for (const [s, col] of parts) { g.fillStyle = col; g.fillText(s, x, y); x += g.measureText(s).width; }
+  };
+  const raz = k => k >= 2 && k <= 4 ? 'раза' : 'раз';
+  const draw = k => {                            /* k – сколько тарелок уже полных */
+    const g = c.getContext('2d'); g.clearRect(0, 0, 768, 305); g.textBaseline = 'middle';
+    g.fillStyle = '#fff'; g.strokeStyle = '#e9c46a'; g.lineWidth = 8; g.beginPath(); g.roundRect(4, 4, 760, 297, 36); g.fill(); g.stroke();
+    const sum = [];
+    for (let i = 0; i < k; i++) sum.push([String(per), OR], [i < k - 1 ? ' + ' : '', INK]);
+    if (k > 1) sum.push([' = ', INK], [String(per * k), GR]);
+    line(g, k ? sum : [['считаем…', '#8a8494']], 65, k < n ? 76 : 70);
+    if (k === n) {
+      line(g, [[String(per), OR], [' · ', INK], [String(n), BL], [' = ', INK], [String(per * n), GR]], 162, 112);
+      line(g, [['по ', INK], [String(per), OR], [' груши взять ', INK], [String(n), BL], [' ' + raz(n), INK]], 254, 50);
+    }
+    zt.needsUpdate = true;
+  };
+  draw(n);
+
+  const hand = () => V(pyat.g.position.x + pyat.w * .3, pyat.g.position.y + pyat.h * .12, .12);
+  const throwPear = (p, wait) => { p.on = true; p.out = 0; p.t = 0; p.wait = wait; p.from.copy(hand()); busy++; };
+  /* разложить по тарелкам заново то, чего не хватает; лишнее убрать */
+  const arrange = gap => {
+    let q = 0;
+    layout(n).forEach(([x, y, s], i) => {
+      const P = plates[i]; P.go.set(X(x), Y(y), .05); P.sGo = s;
+      if (P.s < .02) P.pos.copy(P.go);
+    });
+    plates.forEach((P, i) => { if (i >= n) P.sGo = 0; });
+    pears.forEach((row, i) => row.forEach((p, j) => {
+      const need = i < n && j < per;
+      if (need && !p.on) throwPear(p, q++ * gap);
+      if (!need && p.on) { p.on = false; p.out = .001; }
+    }));
+  };
+  const check = () => {
+    if (goal && !solved && goal[0] === per && goal[1] === n) {
+      solved = true; yes(); burst(V(0, .1, .3)); burst(V(-.2, -.15, .3)); pyat.hop = now; $('#act').textContent = 'Ещё задание';
+    }
+  };
+  const change = (dPer, dN) => {
+    if (!ready) return;
+    const a = per + dPer, b = n + dN;
+    if (a < 2 || a > 4 || b < 2 || b > 6) { no(); return; }
+    per = a; n = b; if (solved) { goal = null; solved = false; $('#act').textContent = 'Задание'; }
+    shown = -1; ping(dPer + dN > 0 ? 520 : 420, .25, 'triangle', dPer + dN > 0 ? 880 : 260);
+    arrange(.07); check();
+  };
+  const ctl = document.createElement('div'); ctl.id = 'ctl'; $('#ui').appendChild(ctl);
+  for (const [name, a, b] of [['− тарелка', 0, -1], ['+ тарелка', 0, 1], ['− груша', -1, 0], ['+ груша', 1, 0]]) {
+    const el = document.createElement('button'); el.textContent = name; el.onclick = () => change(a, b); ctl.appendChild(el);
+  }
+
+  return {
+    act:'Задание',
+    born(){
+      zap.pic.material.map = zt; lift('zapis', .045, .2); lift('pyat', .08, .3);
+      layout(n).forEach(([x, y, s], i) => { const P = plates[i]; P.pos.set(X(x), Y(y), .004); P.go.set(X(x), Y(y), .05); P.s = P.sGo = s; });
+      after(1.1, () => { arrange(.3); ready = true; });
+    },
+    tick(dt){
+      for (const e of printed) { e.g.visible = false; e.sh.material.opacity = 0; }
+      const k = 1 - Math.exp(-dt * 7);
+      plates.forEach((P, i) => {
+        P.pos.lerp(P.go, k); P.s += (P.sGo - P.s) * k;
+        P.m.visible = P.b.visible = P.s > .03;
+        P.m.position.copy(P.pos); P.m.scale.setScalar(P.s);
+        P.b.position.set(P.pos.x - .148 * P.s, P.pos.y + .148 * P.s, P.pos.z + .002); P.b.scale.setScalar(Math.max(.01, P.s));
+      });
+      let full = 0;
+      pears.forEach((row, i) => {
+        const P = plates[i]; let here = 0;
+        row.forEach((p, j) => {
+          const [dx, dy] = SLOT[per][Math.min(j, per - 1)], to = V(P.pos.x + dx * P.s / 100, P.pos.y - dy * P.s / 100, P.pos.z + .012);
+          if (p.on) {
+            if (p.wait > 0) { p.wait -= dt; p.m.visible = false; return; }
+            p.m.visible = true; p.m.material.opacity = 1;
+            if (p.t < 1) {
+              p.t = Math.min(1, p.t + dt / .55);
+              const q = p.t, arc = Math.sin(q * Math.PI);
+              p.m.position.copy(p.from).lerp(to, q); p.m.position.y += arc * .14; p.m.position.z += arc * .16;
+              p.m.rotation.z = (1 - q) * 4; p.m.scale.setScalar(P.s * (1 + arc * .35)); p.m.renderOrder = 30;
+              if (p.t === 1) { busy--; ping(420 * 1.06 ** (i * per + j), .14, 'sine'); }
+            } else {
+              here++;
+              const h = p.hop ? clamp((now - p.hop) / .4) : 1;
+              p.m.position.copy(to); p.m.position.y += Math.sin(h * Math.PI) * (h > 0 ? .04 : 0); p.m.rotation.z = 0; p.m.scale.setScalar(P.s); p.m.renderOrder = 16;
+            }
+          } else if (p.out) {
+            if (p.t < 1) { p.t = 1; busy--; }
+            p.out += dt; p.m.position.y += dt * .7; p.m.material.opacity = clamp(1 - p.out * 3);
+            if (p.out > .34) { p.out = 0; p.m.visible = false; }
+          }
+        });
+        if (i < n && here === per && full === i) full = i + 1;
+      });
+      if (full !== shown) {
+        const first = shown >= 0 && full === n;
+        shown = full; draw(full);
+        if (first && !goal) { yes(); burst(V(zap.home.x, zap.home.y + .05, .2), 30); }
+      }
+      const j = pyat.hop ? (now - pyat.hop) : 9;
+      pyat.off.set(0, j < 1.2 ? Math.abs(Math.sin(j * 8)) * .05 * (1.2 - j) : 0, 0);
+      if (!ready) top_('');
+      else if (solved) top_(`Верно! ${per} · ${n} = ${per * n}<small>по ${per} груши взять ${n} ${raz(n)}</small>`);
+      else if (goal) top_(`Покажи ${goal[0]} · ${goal[1]}<small>на тарелках сейчас ${per} · ${n}</small>`);
+      else if (full < n) top_('Считаем груши<small>Пятёркин раскладывает поровну</small>');
+      else top_(`${per} · ${n} = ${per * n}<small>меняй тарелки и груши</small>`);
+    },
+    tap(hit){
+      const P = plates.map((p, i) => [p, i]).find(([p]) => hit.includes(p.m.userData.id));
+      if (!P || !ready) return;
+      const i = P[1]; pears[i].slice(0, per).forEach((p, j) => after(j * .25, () => { p.hop = now; ping(600 + j * 140, .18, 'triangle'); }));
+    },
+    extra:() => plates.map(p => p.m),
+    button(){
+      if (!ready) return;
+      let a, b; do { a = 2 + Math.floor(Math.random() * 3); b = 2 + Math.floor(Math.random() * 5); } while (a === per && b === n);
+      goal = [a, b]; solved = false; $('#act').textContent = 'Другое задание'; ping(520, .4, 'triangle', 1040);
+    },
+    state:() => ({per, n, goal, solved, full:shown, busy}),
+  };
+};
+
+/* ---------- дуб или дуп: парный согласный на конце ---------- */
+CARDS.soglasnye = () => {
+  const OR = '#d9730d', GR = '#1e7d3a', INK = '#0b1033';
+  /* до буквы, буква, её пара, после, слышу на конце, много: начало и конец, картинка, ширина, группа [dx, dy, ширина, зеркально] */
+  const W = {
+    dub:{a:'ду', ch:'б', alt:'п', b:'', snd:'п', m:['ду', 'ы'], hear:'[б]', pic:'dub_c', w:24, gr:[[-8.5,-.5,17],[8.5,-.5,17],[0,1,20.4]]},
+    nozh:{a:'но', ch:'ж', alt:'ш', b:'', snd:'ш', m:['но', 'и'], hear:'[ж]', pic:'nozh_r', w:22, gr:[[-9,-1,17],[0,0,18],[9,1,17]]},
+    glaz:{a:'гла', ch:'з', alt:'с', b:'', snd:'с', m:['гла', 'а'], hear:'[з]', pic:'glaz', w:28, gr:[[-8.6,0,16.5],[8.6,0,16.5,1]]},
+    flag:{a:'фла', ch:'г', alt:'к', b:'', snd:'к', m:['фла', 'и'], hear:'[г’]', pic:'flag', w:19, gr:[[-9,1,16],[9,1,16],[0,-.5,18]]},
+    tort:{a:'тор', ch:'т', alt:'д', b:'', snd:'т', m:['тор', 'ы'], hear:'[т]', pic:'tort', w:23, gr:[[-9,-1,16],[9,-1,16],[0,2,19]]},
+  };
+  const TILES = ['nozh', 'glaz', 'flag', 'tort'];
+  const w1 = E.w1, w2 = E.w2, kot = E.kot;
+  const hidden = [E.one, E.many];
+  const T2 = {}, ready2 = Promise.all(Object.entries(W).map(async ([id, w]) => T2[id] = await tex(`img/${w.pic}.png?v=1`)));
+  const G = new THREE.PlaneGeometry(1, 1);
+  const spr = order => { const m = new THREE.Mesh(G, new THREE.MeshBasicMaterial({transparent:true, depthTest:false, depthWrite:false, side:THREE.DoubleSide})); m.renderOrder = order; m.visible = false; world.add(m); return m; };
+  const single = spr(14); single.userData.id = 'single';
+  const group = [spr(15), spr(16), spr(17)];
+  const SC = [25, 47.3], GC = [75, 47.8];           /* центры «один» и «много», мм страницы */
+  let cur = 'dub', phase = 'start', tOut = 0, pop = 0, hop = 0, shake = 0;
+  const solved = new Set();
+  const fit = (mesh, id, width) => { const img = T2[id].image, k = img.height / img.width; let w = width / 100, h = w * k; if (h > .19) { w *= .19 / h; h = .19; } mesh.scale.set(w, h, 1); mesh.material.map = T2[id]; mesh.material.needsUpdate = true; return [w, h]; };
+
+  /* слова под картинками */
+  const cv = () => { const c = document.createElement('canvas'); c.width = 680; c.height = 280; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return {c, t, win:340}; };
+  const c1 = cv(), c2 = cv();
+  const drawWord = (o, pre, letter, col, post, cap) => {
+    const g = o.c.getContext('2d'); g.clearRect(0, 0, 680, 280); g.textBaseline = 'middle'; g.textAlign = 'left';
+    let size = 112; const win = () => size * .92;
+    const width = () => { g.font = `800 ${size}px UB, Arial`; return g.measureText(pre).width + win() + g.measureText(post).width; };
+    while (width() > 660 && size > 50) size -= 4;
+    let x = 340 - width() / 2;
+    g.fillStyle = INK; g.fillText(pre, x, 82); x += g.measureText(pre).width;
+    o.win = x + win() / 2;
+    if (letter) { g.fillStyle = col; g.textAlign = 'center'; g.fillText(letter, o.win, 82); g.textAlign = 'left'; }
+    else { g.fillStyle = '#fff3e0'; g.strokeStyle = OR; g.lineWidth = 8; g.setLineDash([16, 10]); g.beginPath(); g.roundRect(x + 6, 14, win() - 12, 134, 22); g.fill(); g.stroke(); g.setLineDash([]); g.fillStyle = OR; g.textAlign = 'center'; g.font = `800 ${size * .72}px UB, Arial`; g.fillText('?', o.win, 84); g.textAlign = 'left'; g.font = `800 ${size}px UB, Arial`; }
+    x += win(); g.fillStyle = INK; g.fillText(post, x, 82);
+    g.textAlign = 'left'; g.font = '800 62px Arial'; let cx = 340 - g.measureText(cap).width / 2;
+    for (const part of cap.split(/(\[[^\]]*\])/)) { g.fillStyle = part.startsWith('[') ? '#7b2d8e' : '#2f2745'; g.fillText(part, cx, 232); cx += g.measureText(part).width; }
+    o.t.needsUpdate = true;
+  };
+  const words = () => {
+    const w = W[cur], ok = solved.has(cur);
+    drawWord(c1, w.a, ok ? w.ch : '', GR, w.b, ok ? `пишу «${w.ch}»` : `на конце слышу [${w.snd}]`);
+    if (phase === 'many' && cur !== 'dub') drawWord(c2, w.m[0], '', OR, w.m[1], 'скажи вслух!');
+    else if (ok || phase === 'many') drawWord(c2, w.m[0], w.ch, OR, w.m[1], `слышу ${w.hear} – ясно!`);
+    else { const g = c2.c.getContext('2d'); g.clearRect(0, 0, 680, 280); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#8a8494'; g.font = '800 70px Arial'; g.fillText('много – это…', 340, 90); c2.t.needsUpdate = true; }
+  };
+  new FontFace('UB', 'url(../lib/Unbounded.ttf)', {weight:'200 900'}).load().then(f => { document.fonts.add(f); words(); }).catch(() => {});
+
+  /* галочки на проверенных словах и летящая буква */
+  const tick_ = canvasTex(128, 128, g => { g.fillStyle = GR; g.strokeStyle = '#fff'; g.lineWidth = 10; g.beginPath(); g.arc(64, 64, 56, 0, 7); g.fill(); g.stroke(); g.lineWidth = 14; g.lineCap = g.lineJoin = 'round'; g.beginPath(); g.moveTo(36, 66); g.lineTo(56, 86); g.lineTo(94, 44); g.stroke(); });
+  const marks = Object.fromEntries(TILES.map(id => { const m = spr(22); m.material.map = tick_; m.scale.set(.058, .058, 1); return [id, m]; }));
+  const fly = spr(40); let flying = null;
+  const flyLetter = ch => {
+    fly.material.map = canvasTex(128, 128, g => { g.fillStyle = OR; g.strokeStyle = '#fff'; g.lineWidth = 9; g.beginPath(); g.arc(64, 64, 56, 0, 7); g.fill(); g.stroke(); g.fillStyle = '#fff'; g.font = '800 80px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(ch, 64, 66); });
+    fly.material.needsUpdate = true;
+    const at = (e, o) => V(e.g.position.x + (o.win / 680 - .5) * e.w, e.g.position.y + e.h * .2, e.g.position.z + .02);
+    flying = {t:0, from:at(w2, c2), to:at(w1, c1)};
+  };
+  const nextWord = () => TILES.find(id => !solved.has(id) && id !== cur) || TILES.find(id => !solved.has(id));
+  const act = t => { $('#act').textContent = t; };
+  const show = id => {
+    cur = id; phase = 'ask'; pop = 0; tOut = 0; flying = null; fly.visible = false; panel();
+    words(); act('Много!'); ping(520, .3, 'triangle', 780);
+  };
+  const many = () => {
+    phase = 'many'; tOut = 0; words(); const w = W[cur];
+    w.gr.forEach((_, i) => after(.15 + i * .25, () => ping(440 * 1.2 ** i, .2, 'sine')));
+  };
+  const finish = () => {
+    const w = W[cur]; solved.add(cur); phase = 'done'; words(); flyLetter(w.ch);
+    after(.8, () => { yes(); burst(V(w1.home.x, w1.home.y + .03, .2), 34); hop = now; });
+    if (TILES.every(id => solved.has(id))) { after(1.6, () => { burst(V(-.2, 0, .3)); burst(V(.2, -.2, .3)); yes(); }); act('Заново'); } else act('Следующее слово');
+  };
+  const choose = ch => {
+    const w = W[cur];
+    if (ch !== w.ch) { no(); shake = .5; $('#panel p').textContent = `Нет. Скажи вслух: «${w.m[0]}${w.ch}${w.m[1]}». Слышно ${w.hear}.`; return; }
+    panel(); finish();
+  };
+  const ask = () => {
+    const w = W[cur];
+    panel('Какой звук?', `Скажи «много» вслух. Какой звук перед «${w.m[1]}»? Выбери букву.`, (Math.random() < .5 ? [w.ch, w.alt] : [w.alt, w.ch]).map(ch => [ch, () => choose(ch), 'big']));
+  };
+
+  return {
+    act:'Проверить слово',
+    born(){
+      w1.pic.material.map = c1.t; w2.pic.material.map = c2.t; words();
+      lift('w1', .04, .2); lift('w2', .04, .3); lift('kot', .08, .4); TILES.forEach((id, i) => lift('t_' + id, .035, .5 + i * .12));
+      ready2.then(() => {
+        phase = 'ask'; pop = 0; words();
+        after(1.4, () => { if (cur === 'dub' && phase === 'ask') many(); });
+        after(3.3, () => { if (cur === 'dub' && phase === 'many') finish(); });
+      });
+    },
+    tick(dt){
+      for (const e of hidden) { e.g.visible = false; e.sh.material.opacity = 0; }
+      w1.sh.material.opacity = w2.sh.material.opacity = 0;
+      const w = W[cur], live = phase !== 'start';
+      pop = Math.min(1, pop + dt * 2.5); tOut += dt; shake = Math.max(0, shake - dt);
+      if (live) {
+        const [sw, sh] = fit(single, cur, w.w), s = ease(pop);
+        single.visible = true; single.scale.set(sw * s, sh * s, 1);
+        single.position.set(X(SC[0]) + Math.sin(shake * 45) * .012 * (shake > 0), Y(SC[1]) + Math.sin(now * 2) * .004, .045);
+        const out = phase === 'many' || phase === 'done';
+        group.forEach((m, i) => {
+          const q = w.gr[i]; m.visible = false; if (!out || !q) return;
+          const t = phase === 'done' ? 1 : clamp((tOut - .1 - i * .25) / .55); if (t <= 0) return;
+          const [gw, gh] = fit(m, cur, q[2]), k = ease(t), arc = Math.sin(t * Math.PI);
+          m.visible = true; m.scale.set(gw * (q[3] ? -1 : 1), gh, 1);
+          m.position.set(X(SC[0]) + (X(GC[0] + q[0]) - X(SC[0])) * k, Y(SC[1]) + (Y(GC[1] + q[1]) - Y(SC[1])) * k + arc * .13 + (t === 1 ? Math.sin(now * 3 + i * 2) * .004 : 0), .045 + arc * .15 + i * .002);
+          m.material.rotation = 0;
+        });
+        if (phase === 'many' && cur !== 'dub' && tOut > .3 + w.gr.length * .25 + .3 && $('#panel').style.display !== 'block') ask();
+      }
+      if (flying) {
+        flying.t += dt / .75; const t = clamp(flying.t), arc = Math.sin(t * Math.PI);
+        fly.visible = t < 1; fly.position.copy(flying.from).lerp(flying.to, ease(t)); fly.position.y += arc * .12; fly.position.z += arc * .18; fly.scale.setScalar(.075 * (1 + arc * .5));
+        if (t >= 1) flying = null;
+      }
+      TILES.forEach((id, i) => {
+        const e = E['t_' + id], on = id === cur;
+        e.off.set(0, 0, on ? .05 : Math.sin(now * 2 + i) * .004); e.sGo = on ? 1.08 : 1;
+        const m = marks[id]; m.visible = solved.has(id); m.position.set(e.g.position.x + e.w * e.s * .4, e.g.position.y + e.h * e.s * .36, e.g.position.z + .006);
+      });
+      const j = hop ? now - hop : 9;
+      kot.off.set(0, j < 1.2 ? Math.abs(Math.sin(j * 8)) * .045 * (1.2 - j) : 0, 0);
+      if (TILES.every(id => solved.has(id)) && phase === 'done') top_('Все слова проверены!<small>4 из 4 – молодец</small>');
+      else if (phase === 'ask') top_(cur === 'dub' ? 'Дуб или дуп?<small>скажем «много» и услышим</small>' : `${w.a}?${w.b} – на конце слышу [${w.snd}]<small>нажми «Много!»</small>`);
+      else if (phase === 'many') top_(cur === 'dub' ? 'Много – дубы!<small>теперь звук [б] слышен ясно</small>' : 'Много – это…<small>скажи вслух и выбери букву</small>');
+      else if (phase === 'done') top_(`${w.a}${w.ch}${w.b} – ${w.m[0]}${w.ch}${w.m[1]}<small>${cur === 'dub' ? 'теперь нажми на картинку внизу' : `слышу ${w.hear} – пишу «${w.ch}»`}</small>`);
+      else top_('');
+    },
+    tap(hit){
+      const t = hit.find(i => i && i.startsWith('t_'));
+      if (t) { const id = t.slice(2); if (phase === 'start') return; if (solved.has(id)) { cur = id; phase = 'done'; pop = 0; tOut = 9; panel(); words(); act(nextWord() ? 'Следующее слово' : 'Заново'); ping(700, .3); } else show(id); return; }
+      if (hit.includes('single')) { shake = .5; ping(600, .2, 'triangle', 900); }
+    },
+    extra:() => [single],
+    button(){
+      if (phase === 'many' && cur !== 'dub') return;
+      if (phase === 'ask' && cur !== 'dub') return many();
+      const n = nextWord();
+      if (n) return show(n);
+      if (phase !== 'start') { solved.clear(); show('nozh'); }
+    },
+    state:() => ({cur, phase, solved:[...solved]}),
+  };
+};
+
+const card = CARDS[ID]();
+$('#act').textContent = card.act;
+$('#act').onclick = () => { if (born !== null) card.button(); };
+
+function birth(){ if (born !== null) return; born = now; ping(120, .9, 'sawtooth', 500); card.born(); }
+
+function step(dt){
+  now += dt; const age = born === null ? 0 : now - born;
+  for (let i = later.length - 1; i >= 0; i--) if (later[i].t <= now) later.splice(i, 1)[0].fn();
+  sky.material.opacity = ease(clamp(age / .7));
+  const k = 1 - Math.exp(-dt * 6);
+  for (const e of Object.values(E)) {
+    if (born !== null && age >= e.delay) { e.cur.lerp(e.go, k); e.s += (e.sGo - e.s) * k; }
+    e.g.position.copy(e.cur).add(e.off); e.g.scale.setScalar(e.s);
+    const z = e.g.position.z;
+    e.sh.position.set(e.g.position.x + z * .28, e.g.position.y - z * .36, .003); e.sh.scale.setScalar(e.s); e.sh.material.opacity = clamp(z * 9) * .5;
+    e.g.visible = born !== null;
+  }
+  if (born !== null) card.tick(dt, age);
+  stepBits(dt);
+}
+
+/* ========== касания ========== */
+let view = null;                                   /* {camera, renderer, scene, host} */
+function ray(x, y){
+  const r = view.renderer.domElement.getBoundingClientRect(), rc = new THREE.Raycaster();
+  view.scene.updateMatrixWorld(true);
+  rc.setFromCamera(new THREE.Vector2((x - r.left) / r.width * 2 - 1, -(y - r.top) / r.height * 2 + 1), view.camera);
+  return rc;
+}
+function onCard(rc, z){                            /* точка карточки под пальцем на высоте z */
+  const r = rc.ray.clone().applyMatrix4(world.matrixWorld.clone().invert());
+  return r.origin.addScaledVector(r.direction, (z - r.origin.z) / r.direction.z);
+}
+const hits = rc => rc.intersectObjects(Object.values(E).map(e => e.pic).filter(o => o.parent.visible).concat(card.extra ? card.extra().filter(o => o.visible) : []), false).map(h => h.object).sort((a, b) => b.renderOrder - a.renderOrder).map(o => o.userData.id);
+function touch(el, pivotDrag){
+  let d = null;
+  el.addEventListener('pointerdown', e => {
+    d = {x:e.clientX, y:e.clientY, lx:e.clientX, ly:e.clientY, grab:false};
+    if (born !== null && world.visible && card.down) d.grab = card.down(onCard(ray(e.clientX, e.clientY), card.z()));
+    if (d.grab) el.setPointerCapture?.(e.pointerId);
+  });
+  el.addEventListener('pointermove', e => {
+    if (!d) return;
+    if (d.grab) card.move(onCard(ray(e.clientX, e.clientY), card.z()));
+    else if (pivotDrag) pivotDrag(e.clientX - d.lx, e.clientY - d.ly);
+    d.lx = e.clientX; d.ly = e.clientY;
+  });
+  const end = e => {
+    if (!d) return; const s = d; d = null;
+    if (s.grab) return card.up();
+    if (e.type !== 'pointerup' || Math.hypot(e.clientX - s.x, e.clientY - s.y) > 12) return;
+    if (born !== null && world.visible && card.tap) card.tap(hits(ray(e.clientX, e.clientY)));
+  };
+  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+}
+
+function sound(){ try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch (e) {} }
+function shot(){
+  const {renderer, scene, camera, host} = view, box = host.getBoundingClientRect(), k = 2, c = document.createElement('canvas'), g = c.getContext('2d');
+  c.width = box.width * k; c.height = box.height * k; g.fillStyle = '#0b1030'; g.fillRect(0, 0, c.width, c.height);
+  renderer.render(scene, camera);
+  for (const el of [host.querySelector('video'), renderer.domElement]) if (el) { const r = el.getBoundingClientRect(); g.drawImage(el, (r.left - box.left) * k, (r.top - box.top) * k, r.width * k, r.height * k); }
+  g.font = `700 ${15 * k}px Arial`; g.textAlign = 'center'; g.fillStyle = '#fff'; g.shadowColor = '#000'; g.shadowBlur = 8;
+  g.fillText('– ◆ Карточки от Вадима ◆ –', c.width / 2, c.height - 16 * k);
+  $('#snap img').src = c.toDataURL('image/jpeg', .9); $('#snap').style.display = 'flex';
+}
+$('#photo').onclick = shot;
+$('#snap button').onclick = () => $('#snap').style.display = 'none';
+
+function freeMode(){
+  $('#start').style.display = 'none'; $('#ar').style.display = 'none'; sound();
+  const host = $('#free'), renderer = new THREE.WebGLRenderer({antialias:true}); renderer.setPixelRatio(Math.min(2, devicePixelRatio)); host.appendChild(renderer.domElement);
+  const scene = new THREE.Scene(); scene.background = new THREE.Color('#22092c');
+  const camera = new THREE.PerspectiveCamera(36, 1, .01, 50), pivot = new THREE.Group(); scene.add(pivot); pivot.add(world); pivot.rotation.x = -.3;
+  tex('karta.jpg?v=1').then(t => { const c = plane(1, 1.5, t, -20, {transparent:false, side:THREE.FrontSide}); c.position.z = -.004; world.add(c); });
+  const size = () => { const w = host.clientWidth, h = host.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; const fit = Math.max(1.72, 1.1 / camera.aspect); camera.position.set(0, -.02, fit / 2 / Math.tan(THREE.MathUtils.degToRad(18))); camera.updateProjectionMatrix(); };
+  addEventListener('resize', size); size(); $('#ui').style.display = 'block';
+  view = {renderer, scene, camera, host};
+  touch(renderer.domElement, (dx, dy) => { pivot.rotation.y = Math.max(-.6, Math.min(.6, pivot.rotation.y + dx * .005)); pivot.rotation.x = Math.max(-.9, Math.min(.35, pivot.rotation.x + dy * .005)); });
+  const clock = new THREE.Clock(); setTimeout(birth, 600);
+  renderer.setAnimationLoop(() => { step(Math.min(.05, clock.getDelta())); renderer.render(scene, camera); });
+}
+$('#nocam').onclick = freeMode;
+$('#cam').textContent = 'Включить камеру'; $('#cam').disabled = $('#nocam').disabled = false;
+
+/* проверка без телефона */
+if (location.search === '?test') window.TEST = {
+  tracking:() => born !== null, visible:() => born !== null && world.visible, state:() => card.state(),
+  /* точка предмета (доли от центра) → точка экрана */
+  point(id, dx = 0, dy = 0){
+    const e = E[id]; view.scene.updateMatrixWorld(true);
+    const v = V(e.g.position.x + dx * e.w * e.s, e.g.position.y + dy * e.h * e.s, e.g.position.z).applyMatrix4(world.matrixWorld).project(view.camera);
+    const r = view.renderer.domElement.getBoundingClientRect();
+    return {x:r.left + (v.x + 1) / 2 * r.width, y:r.top + (1 - v.y) / 2 * r.height};
+  },
+};
+
+$('#cam').onclick = async () => {
+  sound(); $('#cam').disabled = true; $('#cam').textContent = 'Включаю…'; $('#msg').textContent = '';
+  try {
+    const {MindARThree} = await import('../lib/mindar-image-three.prod.js');
+    const host = $('#ar'), ar = new MindARThree({container:host, imageTargetSrc:'card.mind?v=1', uiLoading:'no', uiScanning:'no', uiError:'no', warmupTolerance:2, missTolerance:8});
+    const {renderer, scene, camera} = ar, anchor = ar.addAnchor(0);
+    world.matrixAutoUpdate = false; world.visible = false; scene.add(world);
+    let seen = false, gone;
+    anchor.onTargetFound = () => { clearTimeout(gone); lost = false; seen = true; world.visible = true; birth(); $('#hint').style.display = 'none'; $('#ui').style.display = 'block'; };
+    /* карточки не видно – убрать всё: телефон не знает, где стол, и предметы повисли бы поверх комнаты */
+    anchor.onTargetLost = () => { seen = false; gone = setTimeout(() => { lost = true; world.visible = false; $('#hint').style.display = 'block'; $('#ui').style.display = 'none'; }, 300); };
+    await ar.start();
+    $('#start').style.display = 'none'; $('#hint').style.display = 'block'; $('#free').style.display = 'none';   /* пустой слой не должен забирать касания у камеры */
+    view = {renderer, scene, camera, host};
+    touch(host);
+    const clock = new THREE.Clock();
+    renderer.setAnimationLoop(() => { if (seen) { world.matrix.copy(anchor.group.matrix); world.matrixWorldNeedsUpdate = true; } const dt = Math.min(.05, clock.getDelta()); if (!lost) step(dt); renderer.render(scene, camera); });
+  } catch (e) {
+    console.error(e);
+    $('#cam').textContent = 'Включить камеру'; $('#cam').disabled = false;
+    $('#msg').textContent = 'Камера не открылась. Откройте эту страницу в Safari или Chrome и разрешите камеру – или смотрите без камеры.';
+  }
+};
+</script>
+</body>
+</html>

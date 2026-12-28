@@ -30,6 +30,7 @@ button.g{background:rgba(255,255,255,.16);color:#fff;border:1.5px solid rgba(255
 #panel .row{display:flex;gap:12px;justify-content:center}
 #panel .row button{min-width:92px}
 #panel .row button.big{font-size:28px;padding:8px 26px}
+#panel .row button.sm{min-width:0;font-size:19px;padding:10px 15px}
 #snap{position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.92);display:none;flex-direction:column;align-items:center;justify-content:center;gap:12px}
 #snap img{max-width:92%;max-height:76%;border-radius:10px;-webkit-user-select:auto;user-select:auto;-webkit-touch-callout:default}
 </style>
@@ -415,10 +416,10 @@ CARDS.umnozhenie = () => {
   }));
   const SLOT = {2:[[-6,0],[6,0]], 3:[[-6.6,-4.6],[6.6,-4.6],[0,5.6]], 4:[[-6,-6],[6,-6],[-6,6.2],[6,6.2]]};
   const layout = n => {                          /* центры тарелок, мм страницы */
-    if (n === 2) return [[30,65,1], [70,65,1]];
-    if (n === 3) return [[30,47.5,1], [70,47.5,1], [50,83,1]];
-    if (n === 4) return [[30,47.5,1], [70,47.5,1], [30,83,1], [70,83,1]];
-    const top = [[22.5,51,.76], [50,51,.76], [77.5,51,.76]];
+    if (n === 2) return [[30,66,1], [70,66,1]];
+    if (n === 3) return [[30,49.6,1], [70,49.6,1], [50,83.8,1]];
+    if (n === 4) return [[30,49.6,1], [70,49.6,1], [30,83.8,1], [70,83.8,1]];
+    const top = [[22.5,52.5,.76], [50,52.5,.76], [77.5,52.5,.76]];
     return top.concat(n === 5 ? [[36.3,80,.76], [63.7,80,.76]] : [[22.5,80,.76], [50,80,.76], [77.5,80,.76]]);
   };
   let per = 3, n = 4, goal = null, solved = false, ready = false, busy = 0, shown = -1;
@@ -572,7 +573,7 @@ CARDS.soglasnye = () => {
   const spr = order => { const m = new THREE.Mesh(G, new THREE.MeshBasicMaterial({transparent:true, depthTest:false, depthWrite:false, side:THREE.DoubleSide})); m.renderOrder = order; m.visible = false; world.add(m); return m; };
   const single = spr(14); single.userData.id = 'single';
   const group = [spr(15), spr(16), spr(17)];
-  const SC = [25, 47.3], GC = [75, 47.8];           /* центры «один» и «много», мм страницы */
+  const SC = [25, 46], GC = [75, 46.2];           /* центры «один» и «много», мм страницы */
   let cur = 'dub', phase = 'start', tOut = 0, pop = 0, hop = 0, shake = 0;
   const solved = new Set();
   const fit = (mesh, id, width) => { const img = T2[id].image, k = img.height / img.width; let w = width / 100, h = w * k; if (h > .19) { w *= .19 / h; h = .19; } mesh.scale.set(w, h, 1); mesh.material.map = T2[id]; mesh.material.needsUpdate = true; return [w, h]; };
@@ -591,7 +592,7 @@ CARDS.soglasnye = () => {
     if (letter) { g.fillStyle = col; g.textAlign = 'center'; g.fillText(letter, o.win, 82); g.textAlign = 'left'; }
     else { g.fillStyle = '#fff3e0'; g.strokeStyle = OR; g.lineWidth = 8; g.setLineDash([16, 10]); g.beginPath(); g.roundRect(x + 6, 14, win() - 12, 134, 22); g.fill(); g.stroke(); g.setLineDash([]); g.fillStyle = OR; g.textAlign = 'center'; g.font = `800 ${size * .72}px UB, Arial`; g.fillText('?', o.win, 84); g.textAlign = 'left'; g.font = `800 ${size}px UB, Arial`; }
     x += win(); g.fillStyle = INK; g.fillText(post, x, 82);
-    g.textAlign = 'left'; g.font = '800 62px Arial'; let cx = 340 - g.measureText(cap).width / 2;
+    g.textAlign = 'left'; let cs = 74; g.font = `800 ${cs}px Arial`; while (g.measureText(cap).width > 664 && cs > 50) g.font = `800 ${cs -= 2}px Arial`; let cx = 340 - g.measureText(cap).width / 2;
     for (const part of cap.split(/(\[[^\]]*\])/)) { g.fillStyle = part.startsWith('[') ? '#7b2d8e' : '#2f2745'; g.fillText(part, cx, 232); cx += g.measureText(part).width; }
     o.t.needsUpdate = true;
   };
@@ -702,6 +703,146 @@ CARDS.soglasnye = () => {
       if (phase !== 'start') { solved.clear(); show('nozh'); }
     },
     state:() => ({cur, phase, solved:[...solved]}),
+  };
+};
+
+/* ---------- где котёнок: in, on, under, near ---------- */
+CARDS.where = () => {
+  const {tbl, box, bfront} = E;
+  const printed = [E.k_in, E.k_on, E.k_under, E.k_near];
+  /* зона: где сидит котёнок, слово, чтение, предмет, по-русски, что сделать; плашка на карточке (мм страницы) */
+  const Z = {
+    in:   {at:E.k_in,    tr:'ин',   ru:'в',     obj:'the box',   otr:'зэ бокс',  is:'в ящике',      put:'в ящик',        pill:[66.8, 47.6]},
+    on:   {at:E.k_on,    tr:'он',   ru:'на',    obj:'the table', otr:'зэ тэйбл', is:'на столе',     put:'на стол',       pill:[29.2, 39.2]},
+    under:{at:E.k_under, tr:'андэ', ru:'под',   obj:'the table', otr:'зэ тэйбл', is:'под столом',   put:'под стол',      pill:[33.2, 96.4]},
+    near: {at:E.k_near,  tr:'ниэ',  ru:'около', obj:'the box',   otr:'зэ бокс',  is:'около ящика',  put:'около ящика',   pill:[82.1, 96.4]},
+  };
+  const NAMES = Object.keys(Z), Zh = .04;
+  const pos = k => V(Z[k].at.home.x, Z[k].at.home.y, Zh);
+  const live = plane(.123, .18, T.k_on, 12); live.userData.id = 'live'; live.visible = false; world.add(live);
+  const shade = plane(.12, .035, softDisc, 7); shade.visible = false; world.add(shade);
+  const ringTex = canvasTex(256, 160, g => { g.shadowColor = '#ffe45c'; g.shadowBlur = 22; g.strokeStyle = '#ffd21f'; g.lineWidth = 12; g.beginPath(); g.roundRect(24, 24, 208, 112, 30); g.stroke(); g.stroke(); });
+  const ring = plane(.262, .17, ringTex, 6); ring.visible = false; world.add(ring);
+
+  let mode = 'start', where = 'near', hop = null, grab = null, goal = null, score = 0, note = '', noteId = 0, jump = 0;
+  const sent = k => `The cat is ${k} ${Z[k].obj}.<small>[зэ кэт из ${Z[k].tr} ${Z[k].otr}] – котёнок ${Z[k].is}</small>`;
+  const say = (html, sec = 0) => { note = html; const n = ++noteId; if (sec) after(sec, () => { if (n === noteId) note = ''; }); };
+  const lit = k => { ring.visible = !!k; if (k) ring.position.set(X(Z[k].pill[0]), Y(Z[k].pill[1]), .006); };
+  const settle = k => { where = k; live.position.copy(pos(k)); live.renderOrder = k === 'in' ? 9 : 12; };
+  const go = (k, then, dur = .6, high = .11) => { lit(null); live.renderOrder = 30; hop = {from:live.position.clone(), to:pos(k), t:0, dur, high, k, then}; ping(380, dur * .5, 'sine', 760); };
+  const land = k => { settle(k); lit(k); ping({in:523, on:784, under:330, near:659}[k], .22, 'triangle'); };
+  const act = t => { $('#act').textContent = t; };
+
+  /* показ: котёнок сам прыгает по четырём местам */
+  const DEMO = ['in', 'on', 'under', 'near'];
+  let demoId = 0;
+  const demo = i => {
+    const id = demoId;
+    if (mode !== 'demo') return;
+    if (i >= DEMO.length) { mode = 'free'; lit(null); say(''); return; }
+    go(DEMO[i], () => { say(sent(DEMO[i])); after(1.5, () => { if (id === demoId) demo(i + 1); }); });
+  };
+  const stopDemo = () => { demoId++; if (mode === 'demo' || mode === 'start') mode = 'free'; };
+
+  const newTask = () => {
+    let k; do k = NAMES[Math.floor(Math.random() * 4)]; while (k === where || k === goal);
+    stopDemo(); panel(); mode = 'task'; goal = k; say(''); lit(null); act('Другое задание'); ping(520, .4, 'triangle', 1040);
+  };
+  const quiz = () => {
+    if (mode === 'start') return;
+    let k; do k = NAMES[Math.floor(Math.random() * 4)]; while (k === where);
+    stopDemo(); panel(); mode = 'quiz'; goal = k; say(''); act('Задание');
+    go(k, () => {
+      settle(k);
+      panel('Where’s the cat?', 'Где котёнок? Выбери слово.', NAMES.map(w => [w, () => answer(w), 'sm']));
+    });
+  };
+  const answer = w => {
+    if (mode !== 'quiz') return;
+    if (w !== goal) { no(); jump = now; $('#panel p').textContent = `Нет. ${w} – это «${Z[w].ru}». А котёнок ${Z[goal].is}.`; return; }
+    panel(); mode = 'free'; score++; yes(); burst(V(live.position.x, live.position.y, .2)); lit(goal); jump = now;
+    say(`Yes! It’s ${goal} ${Z[goal].obj}.<small>верно: котёнок ${Z[goal].is} · угадано: ${score}</small>`);
+  };
+
+  /* куда отпустили котёнка */
+  const zoneAt = p => {
+    const right = box.home.x + box.w / 2;
+    if (p.x > right - .025) return 'near';
+    if (p.x >= box.home.x - box.w / 2 - .015) return p.y < box.home.y - box.h / 2 - .02 ? 'near' : 'in';
+    return p.y > tbl.home.y + tbl.h * .2 ? 'on' : 'under';
+  };
+  const drop = k => {
+    if (mode === 'task' && goal) {
+      if (k === goal) {
+        score++; yes(); burst(V(live.position.x, live.position.y, .2)); burst(V(0, .2, .25), 24); jump = now; mode = 'free'; act('Ещё задание');
+        say(`Yes! The cat is ${k} ${Z[k].obj}.<small>верно: котёнок ${Z[k].is} · выполнено: ${score}</small>`); goal = null;
+      } else { after(.15, no); say(`Это ${k} – «${Z[k].ru}».<small>а нужно ${goal} ${Z[goal].obj} – ${Z[goal].put}</small>`, 3.5); }
+    } else say(sent(k));
+  };
+
+  const ctl = document.createElement('div'); ctl.id = 'ctl'; $('#ui').appendChild(ctl);
+  const ask = document.createElement('button'); ask.textContent = 'Where’s the cat? Угадай'; ask.onclick = quiz; ctl.appendChild(ask);
+
+  return {
+    act:'Задание',
+    born(){
+      lift('tbl', Zh, .15); lift('box', Zh, .3); lift('bfront', Zh, .3);
+      live.position.copy(pos('near')); live.visible = shade.visible = true;
+      after(1, () => { if (mode === 'start') { mode = 'demo'; demo(0); } });
+    },
+    tick(dt){
+      for (const e of printed) { e.g.visible = false; e.sh.material.opacity = 0; }
+      bfront.sh.material.opacity = 0; box.pic.renderOrder = 8; bfront.pic.renderOrder = 10; tbl.pic.renderOrder = 8;
+      if (hop) {
+        hop.t = Math.min(1, hop.t + dt / hop.dur);
+        const q = hop.t, arc = Math.sin(q * Math.PI);
+        live.position.copy(hop.from).lerp(hop.to, ease(q)); live.position.y += arc * hop.high; live.position.z += arc * .09;
+        live.scale.set(1 + arc * .2, 1 + arc * .2, 1); live.rotation.z = Math.sin(q * Math.PI * 2) * .25;
+        if (q === 1) { const h = hop; hop = null; live.rotation.z = 0; live.scale.set(1, 1, 1); land(h.k); h.then && h.then(); }
+      } else if (grab) {
+        live.scale.set(1.18, 1.18, 1); live.rotation.z = Math.sin(now * 9) * .08; live.renderOrder = 30;
+      } else {
+        const j = jump ? now - jump : 9, base = pos(where);
+        live.scale.set(1, 1 + Math.sin(now * 3) * .015, 1); live.rotation.z = 0;
+        live.position.set(base.x, base.y + (j < 1 ? Math.abs(Math.sin(j * 9)) * .035 * (1 - j) : 0), Zh);
+      }
+      const behind = live.renderOrder === 9;
+      shade.visible = live.visible && !behind && !hop;
+      shade.position.set(live.position.x + .008, live.position.y - .088, Zh - .002); shade.material.opacity = grab ? .25 : .4;
+      if (ring.visible) ring.scale.setScalar(1 + Math.sin(now * 6) * .04);
+      if (note) top_(note);
+      else if (mode === 'task') top_(`Put the cat ${goal} ${Z[goal].obj}!<small>[пут зэ кэт ${Z[goal].tr} ${Z[goal].otr}] – посади котёнка ${Z[goal].put}</small>`);
+      else if (mode === 'free') top_('Двигай котёнка пальцем!<small>в ящик, на стол, под стол или рядом</small>');
+      else if (mode === 'quiz') top_('Смотри, куда прыгнул котёнок!');
+      else top_('');
+    },
+    z:() => Zh,
+    down(p){
+      if (mode === 'quiz' || hop && mode !== 'demo') return false;
+      if (Math.abs(p.x - live.position.x) > .085 || Math.abs(p.y - live.position.y) > .11) return false;
+      stopDemo(); hop = null; grab = {dx:live.position.x - p.x, dy:live.position.y - p.y, from:where, moved:0, x:p.x, y:p.y};
+      lit(null); say(''); ping(900, .12, 'sine', 1300); return true;
+    },
+    move(p){
+      if (!grab) return;
+      grab.moved = Math.max(grab.moved, Math.hypot(p.x - grab.x, p.y - grab.y));
+      live.position.set(Math.max(-.44, Math.min(.44, p.x + grab.dx)), Math.max(Y(96), Math.min(Y(40), p.y + grab.dy)), Zh);
+      const k = zoneAt(live.position); if (k !== grab.over) { grab.over = k; lit(k); ping(1100, .05, 'sine', 1200); }
+    },
+    up(){
+      if (!grab) return; const g = grab; grab = null;
+      if (g.moved < .02) { settle(g.from); lit(g.from); jump = now; say(sent(g.from), mode === 'task' ? 2.5 : 0); return; }
+      const k = zoneAt(live.position); go(k, () => drop(k), .28, .02);
+    },
+    tap(hit){
+      if (hit.includes('live')) { if (!hop) { jump = now; lit(where); if (mode === 'free') say(sent(where)); if (mode === 'task') say(sent(where), 2.5); ping(900, .2, 'sine', 1400); } return; }
+      if (mode === 'quiz') return;
+      if (hit.includes('tbl')) { say('table<small>[тэйбл] – стол</small>', 2.5); ping(500, .3); }
+      else if (hit.includes('box') || hit.includes('bfront')) { say('box<small>[бокс] – ящик, коробка</small>', 2.5); ping(500, .3); }
+    },
+    extra:() => [live],
+    button(){ if (mode !== 'start') newTask(); },
+    state:() => ({mode, where, goal, score, busy:!!hop}),
   };
 };
 

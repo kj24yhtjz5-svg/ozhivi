@@ -139,7 +139,7 @@ let ac;
 function ping(f, len = .35, type = 'sine', to = f * 1.5){ if (!ac) return; const o = ac.createOscillator(), g = ac.createGain(), n = ac.currentTime; o.type = type; o.frequency.setValueAtTime(f, n); o.frequency.exponentialRampToValueAtTime(to, n + len); g.gain.setValueAtTime(.001, n); g.gain.exponentialRampToValueAtTime(.16, n + .03); g.gain.exponentialRampToValueAtTime(.001, n + len); o.connect(g).connect(ac.destination); o.start(n); o.stop(n + len); }
 
 /* состояние */
-let born = null, focus = -1, parade = false, now = 0;
+let lost = false, born = null, focus = -1, parade = false, now = 0;
 const clamp = x => Math.min(1, Math.max(0, x)), ease = x => 1 - (1 - x) ** 3;
 function birth(){ if (born !== null) return; born = now; ping(120, 1.1, 'sawtooth', 500); IDS.forEach((_, i) => setTimeout(() => ping(330 * 1.122 ** i), 900 + i * 320)); }
 
@@ -181,7 +181,7 @@ function open(i){
   if (p) secret(p); else rest();
   ping(520, .5, 'triangle', 1040);
 }
-function close(){ focus = -1; rest(); $('#fact').style.display = 'none'; $('#bar').style.display = 'flex'; ping(600, .3, 'sine', 300); }
+function close(){ focus = -1; rest(); $('#fact').style.display = 'none'; $('#bar').style.display = lost ? 'none' : 'flex'; ping(600, .3, 'sine', 300); }
 $('#fact button').onclick = close;
 $('#parad').onclick = () => { parade = !parade; $('#parad').textContent = parade ? 'Снова летать' : 'Парад планет'; ping(440, .6, 'triangle', 880); };
 
@@ -191,7 +191,7 @@ function touch(el, camera, renderer, drag){
   el.addEventListener('pointermove', e => { if (!d || !drag) return; drag(e.clientX - d.lx, e.clientY - d.ly); d.lx = e.clientX; d.ly = e.clientY; });
   el.addEventListener('pointerup', e => {
     if (!d || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 12) { d = null; return; }
-    d = null; if (born === null || focus >= 0) return;
+    d = null; if (born === null || focus >= 0 || !world.visible) return;
     const r = renderer.domElement.getBoundingClientRect(), ray = new THREE.Raycaster();
     ray.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1), camera);
     const got = ray.intersectObjects([...planets.map(p => p.hit), sunBall], false)[0];
@@ -226,7 +226,7 @@ function freeMode(){
 }
 $('#nocam').onclick = freeMode;
 $('#cam').textContent = 'Включить камеру'; $('#cam').disabled = $('#nocam').disabled = false;
-if (location.search === '?test') window.TEST = {open, close, planets, parad:() => $('#parad').click(), tracking:() => born !== null};
+if (location.search === '?test') window.TEST = {open, close, planets, parad:() => $('#parad').click(), tracking:() => born !== null, visible:() => born !== null && world.visible};
 
 $('#cam').onclick = async () => {
   sound(); $('#cam').disabled = true; $('#cam').textContent = 'Включаю…'; $('#msg').textContent = '';
@@ -236,8 +236,10 @@ $('#cam').onclick = async () => {
     const {renderer, scene, camera} = ar, anchor = ar.addAnchor(0);
     world.matrixAutoUpdate = false; world.visible = false; scene.add(world);
     let seen = false;
-    anchor.onTargetFound = () => { seen = true; world.visible = true; birth(); $('#hint').style.display = 'none'; if (focus < 0) $('#bar').style.display = 'flex'; };
-    anchor.onTargetLost = () => { seen = false; };      /* планеты остаются в комнате там, где были */
+    anchor.onTargetFound = () => { clearTimeout(gone); lost = false; seen = true; world.visible = true; birth(); $('#hint').style.display = 'none'; if (focus < 0) $('#bar').style.display = 'flex'; };
+    /* карточки не видно – убрать всё: телефон не знает, где стол, и планеты с небом повисли бы на экране поверх комнаты */
+    let gone;
+    anchor.onTargetLost = () => { seen = false; gone = setTimeout(() => { lost = true; world.visible = false; $('#hint').style.display = 'block'; $('#bar').style.display = 'none'; }, 300); };
     await ar.start();
     $('#start').style.display = 'none'; $('#hint').style.display = 'block';
     touch(host, camera, renderer);

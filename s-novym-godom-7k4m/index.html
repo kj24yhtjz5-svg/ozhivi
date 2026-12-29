@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>С Новым годом!</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden;background:#360b19;font-family:Georgia,serif;color:#fff}
+#ar{position:fixed;inset:0;overflow:hidden}
+#start{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;text-align:center;padding:24px;background:radial-gradient(circle at 50% 30%,#7c3341,#360b19 65%,#1c040b)}
+h1{font-size:36px;line-height:1.15;color:#f6e2b0;font-style:italic}
+p{font-size:21px;line-height:1.4;max-width:360px}
+button{font:700 22px Arial,sans-serif;border:2px solid #e9c46a;border-radius:40px;padding:17px 30px;min-width:280px;background:#e9c46a;color:#2a0712}
+button.g{background:transparent;color:#f6e2b0}
+button:disabled{opacity:.6}
+#msg{color:#ffd0c0;font-size:18px}
+#hint{position:fixed;left:14px;right:14px;top:calc(14px + env(safe-area-inset-top));z-index:11;background:rgba(40,6,18,.86);border:2px solid #e9c46a;border-radius:20px;padding:13px 16px;font:700 19px Arial,sans-serif;text-align:center;display:none}
+#free{position:fixed;inset:0;z-index:25;display:none;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:#1c040b;padding:14px}
+#clip{width:min(100%,78vh);aspect-ratio:1;border:2px solid #e9c46a;border-radius:16px;background:#000}
+</style>
+<script type="importmap">{"imports":{"three":"../lib/three.module.js","three/addons/renderers/CSS3DRenderer.js":"../lib/CSS3DRenderer.js"}}</script>
+</head>
+<body>
+<div id="ar"></div>
+<div id="start">
+  <h1>С Новым 2027 годом!</h1>
+  <p>Положите календарик на стол кодом вверх, включите камеру и наведите телефон на всю картинку.</p>
+  <button id="cam">Включить камеру</button>
+  <button id="nocam" class="g">Смотреть без камеры</button>
+  <p id="msg"></p>
+</div>
+<div id="hint">Наведите телефон на всю картинку</div>
+<div id="free"><video id="clip" src="video.mp4?v=1" playsinline muted loop preload="auto"></video><button class="g" id="back">Назад</button></div>
+
+<script type="module">
+const $ = s => document.querySelector(s);
+const clip = $('#clip');
+
+$('#nocam').onclick = () => { $('#free').style.display = 'flex'; clip.currentTime = 0; clip.play(); };
+$('#back').onclick = () => { clip.pause(); $('#free').style.display = 'none'; };
+
+$('#cam').onclick = async () => {
+  const btn = $('#cam'); btn.disabled = true; btn.textContent = 'Включаю…'; $('#msg').textContent = '';
+  const video = document.createElement('video');
+  video.src = 'video.mp4?v=1'; video.muted = true; video.loop = true; video.playsInline = true; video.setAttribute('playsinline', ''); video.preload = 'auto';
+  video.play().then(() => video.pause()).catch(() => {});          /* разрешение на воспроизведение – по нажатию */
+  try {
+    const THREE = await import('three');
+    const {MindARThree} = await import('../lib/mindar-image-three.prod.js');
+    const ar = new MindARThree({container:$('#ar'), imageTargetSrc:'card.mind?v=1', uiLoading:'no', uiScanning:'no', uiError:'no', warmupTolerance:2, missTolerance:10});
+    const {renderer, scene, camera} = ar, anchor = ar.addAnchor(0);
+
+    /* фото на обороте 90×100 мм; ролик квадратный, по бокам подрезан так же, как на печати */
+    const map = new THREE.VideoTexture(video); map.colorSpace = THREE.SRGBColorSpace; map.repeat.set(.9, 1); map.offset.set(.05, 0);
+    const mask = document.createElement('canvas'); mask.width = 450; mask.height = 500;
+    const g = mask.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, 450, 500);
+    g.fillStyle = '#fff'; g.beginPath(); g.roundRect ? g.roundRect(0, 0, 450, 497, [20, 20, 0, 0]) : g.rect(0, 0, 450, 497); g.fill();
+    const mat = new THREE.MeshBasicMaterial({map, alphaMap:new THREE.CanvasTexture(mask), transparent:true, opacity:0});
+    anchor.group.add(new THREE.Mesh(new THREE.PlaneGeometry(1, 100 / 90), mat));
+
+    let found = false, lostTimer;
+    anchor.onTargetFound = () => { clearTimeout(lostTimer); if (!found) video.play(); found = true; $('#hint').style.display = 'none'; };
+    anchor.onTargetLost = () => { lostTimer = setTimeout(() => { found = false; video.pause(); mat.opacity = 0; $('#hint').style.display = 'block'; }, 300); };
+
+    await ar.start();
+    $('#start').style.display = 'none'; $('#hint').style.display = 'block';
+    renderer.setAnimationLoop(() => {
+      if (found && video.readyState > 2) mat.opacity = Math.min(1, mat.opacity + .08);
+      renderer.render(scene, camera);
+    });
+    if (location.search === '?test') window.TEST = {found:() => found, time:() => video.currentTime, opacity:() => mat.opacity};
+  } catch (e) {
+    console.error(e);
+    btn.disabled = false; btn.textContent = 'Включить камеру';
+    $('#msg').textContent = 'Камера не открылась. Нажмите «Смотреть без камеры».';
+  }
+};
+</script>
+</body>
+</html>
